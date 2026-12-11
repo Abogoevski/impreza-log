@@ -176,7 +176,8 @@ const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isM
     };
     // layout "plain" (default) is the Veepeak one; "unknown" is an unlisted service where the first two notify candidates fail
     const layout = new URLSearchParams(location.search).get('ble') || 'plain';
-    if (layout === 'hang') notify.startNotifications = () => new Promise(() => {});   // never answers, but data still flows
+    if (layout === 'hang' || layout === 'stuck') notify.startNotifications = () => new Promise(() => {});   // never answers, but data still flows
+    if (layout === 'stuck') write.writeValueWithoutResponse = write.writeValue = () => { window.__ble.writes++; return new Promise(() => {}); };   // the phone's Bluetooth queue is jammed: writes never finish either
     const service = layout === 'unknown'
       ? { uuid: full('ae30'), getCharacteristics: async () => [bogus, flaky, notify, write] }
       : { uuid: full('fff0'), getCharacteristics: async () => [bogus, notify, write] };
@@ -280,6 +281,24 @@ const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isM
   check('subscription hangs: times out, listens anyway, live RPM', rpm4 > 300 && /subscribing to notify fff1…/.test(log5) && /notify fff1 refused \(no reply after 6 s\)/.test(log5) && /never confirmed the subscription/.test(log5) && /using service fff0, write fff2, notify fff1/.test(log5), 'rpm ' + Math.round(rpm4));
   check('no console errors (hang run)', errors4.length === 0, errors4.slice(0, 5).join(' | '));
   await ctx4.close();
+
+  // subscription AND writes never return (jammed phone Bluetooth): the app must stop and say so, not sit on "Initializing"
+  const ctx5 = await browser.newContext(phone);
+  const page5 = await ctx5.newPage();
+  const errors5 = [];
+  page5.on('console', m => { if (m.type() === 'error') errors5.push(m.text()); });
+  page5.on('pageerror', e => errors5.push('pageerror: ' + e.message));
+  await page5.addInitScript(fakeBle);
+  await page5.goto(base + '?ble=stuck', { waitUntil: 'load' });
+  await page5.click('#bConnect');
+  let help5 = '';
+  try { await page5.waitForFunction(() => /Bluetooth/.test(document.querySelector('#btHelp').textContent), null, { timeout: 45000 }); help5 = (await page5.textContent('#btHelp')).trim(); } catch (e) {}
+  const st5 = await page5.evaluate(() => ({ pill: document.querySelector('#conn').textContent, writes: window.__ble.writes, linked: window.__ble.dev.gatt.connected }));
+  await page5.click('nav button[data-v=set]');
+  const log6 = await page5.textContent('#connLog');
+  check('jammed Bluetooth: gives up with a plain message, drops the link, one write tried', /Bluetooth/.test(help5) && st5.pill === 'Not connected' && st5.writes === 1 && !st5.linked && /phone did not send/.test(log6), `pill "${st5.pill}", writes ${st5.writes}, help "${help5.slice(0, 70)}"`);
+  check('no console errors (jammed run)', errors5.length === 0, errors5.slice(0, 5).join(' | '));
+  await ctx5.close();
 }
 
 await browser.close();

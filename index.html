@@ -466,8 +466,11 @@ class BleLink {
   }
   async attach() {
     clog('BLE: opening GATT connection…');
-    const srv = await this.dev.gatt.connect();
-    const services = await srv.getPrimaryServices();
+    // every Bluetooth step has a time limit: a phone whose Bluetooth is jammed answers nothing and reports no error
+    const step = (p, ms, what) => withTimeout(p, ms).catch(e => { throw /^no reply after/.test(e.message) ? new Error(what + ': ' + e.message) : e; });
+    const srv = await step(this.dev.gatt.connect(), 20000, 'opening the connection');
+    clog('BLE: connection open, asking for services…');
+    const services = await step(srv.getPrimaryServices(), 12000, 'listing services');
     clog(`BLE: ${services.length} service(s) found: ${services.map(s => shortUuid(s.uuid)).join(', ') || 'none'}`);
     if (this.n && this.onChar) { try { this.n.removeEventListener('characteristicvaluechanged', this.onChar); } catch (e) {} }
     this.w = this.n = null;
@@ -475,7 +478,7 @@ class BleLink {
     const known = [], generic = [];
     for (const s of services) {
       const su = shortUuid(s.uuid);
-      let chars; try { chars = await s.getCharacteristics(); } catch (e) { clog(`BLE: service ${su}: can't list characteristics (${errText(e)})`); continue; }
+      let chars; try { chars = await withTimeout(s.getCharacteristics(), 8000); } catch (e) { clog(`BLE: service ${su}: can't list characteristics (${errText(e)})`); continue; }
       clog(`BLE: service ${su}: ` + chars.map(c => shortUuid(c.uuid) + '[' + ['read', 'write', 'writeWithoutResponse', 'notify', 'indicate'].filter(k => c.properties[k]).join(',') + ']').join(' '));
       // some adapters (Veepeak) list a "characteristic" with a descriptor UUID (0x29xx, e.g. 2902); it can't be subscribed to
       const usable = chars.filter(c => !BLE_DESCRIPTOR.test(shortUuid(c.uuid)));
@@ -527,13 +530,15 @@ class BleLink {
     const run = async () => {
       this.buf = '';
       const p = new Promise((res, rej) => { this.pending = { res, rej, to: setTimeout(() => { this.pending = null; rej(new Error('TIMEOUT')); }, timeout) }; });
+      p.catch(() => {});                              // the caller gets the rejection through the returned promise
       const data = this.enc.encode(cmd + '\r');
+      const put = q => withTimeout(q, 4000).catch(e => { if (/^no reply after/.test(e.message)) { e = new Error('the phone did not send the command (' + e.message + ')'); e.stuck = true; } throw e; });
       for (let i = 0; i < data.length; i += 20) {
         const chunk = data.slice(i, i + 20);
         try {
-          if (this.w.properties.writeWithoutResponse && this.w.writeValueWithoutResponse) await this.w.writeValueWithoutResponse(chunk);
-          else if (this.w.writeValueWithResponse) await this.w.writeValueWithResponse(chunk);
-          else await this.w.writeValue(chunk);
+          if (this.w.properties.writeWithoutResponse && this.w.writeValueWithoutResponse) await put(this.w.writeValueWithoutResponse(chunk));
+          else if (this.w.writeValueWithResponse) await put(this.w.writeValueWithResponse(chunk));
+          else await put(this.w.writeValue(chunk));
         } catch (e) { clearTimeout(this.pending && this.pending.to); this.pending = null; throw e; }
       }
       return p;
@@ -621,12 +626,14 @@ async function cmd(c, timeout, quiet, poll) {
   catch (e) { (poll ? clogPoll : clog)(`> ${c}   ! ${errText(e)}`); throw e; }
 }
 
+const BT_STUCK = 'The phone’s Bluetooth isn’t passing commands to the adapter. Turn the phone’s Bluetooth off and back on, unplug the adapter and plug it back in.';
 const CAR_SILENT = 'The adapter is connected but the car isn’t answering. Make sure the ignition is ON.';
 async function initElm() {
   setConn('Initializing…');
   clog('ELM: starting adapter setup');
   let heard = false, r = '';
-  try { await cmd('ATZ', 4000); heard = true; } catch (e) {}
+  try { await cmd('ATZ', 4000); heard = true; }
+  catch (e) { if (e.stuck) { clog('ELM: the first command never left the phone; giving up on this connection'); throw Object.assign(new Error(BT_STUCK), { stuck: true }); } }
   await sleep(300);
   for (const c of ['ATE0', 'ATL0', 'ATS0', 'ATH0', 'ATSP6', 'ATAT2']) { try { await cmd(c, 1500); heard = true; } catch (e) {} }
   try { r = await cmd('0100', 6000); heard = true; } catch (e) {}
@@ -696,7 +703,13 @@ $('#bConnect').onclick = async () => {
       link.ondisconnect = () => onDisconnect(link);
       App.link = link;
     }
-    try { await initElm(); } catch (e) { toast(e.message); connectProblem(e.message); setConn('Adapter connected, car not responding'); return; }
+    try { await initElm(); }
+    catch (e) {
+      toast(e.message); connectProblem(e.message);
+      if (e.stuck) { link.close(); App.link = null; setConn('Not connected'); }   // a jammed link is no use for a retry: start fresh next time
+      else setConn('Adapter connected, car not responding');
+      return;
+    }
     link.started = true;
     start(link.name, 'on');
   } finally { connecting = false; }
