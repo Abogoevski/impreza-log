@@ -79,6 +79,15 @@ const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isM
   await page.click('#bVin'); await page.waitForFunction(() => /VIN/.test(document.querySelector('#healthOut').textContent));
   check('readiness and VIN read', /SIMULATOR0IMPREZA/.test(await page.textContent('#healthOut')));
 
+  // car report
+  await page.click('#bSurvey');
+  await page.waitForSelector('#bCopyReport', { timeout: 90000 });
+  const report = await page.textContent('#carReport');
+  check('car report lists supported items, readings, and leaves headers off and the VIN out', /Supported live-data items \(\d+\)/.test(report) && /010C\s+41 0C .*= rpm \d+/.test(report) && /ATH0\s+OK/.test(report) && /0904/.test(report) && !/0902/.test(report), (report.match(/Supported live-data items \(\d+\)/) || [''])[0]);
+  await page.screenshot({ path: join(shots, '05b-car-report.png'), fullPage: true });
+  const rpmAfter = await page.evaluate(async () => { await new Promise(r => setTimeout(r, 1500)); return window.__app.App.running && window.__app.App.live.rpm; });
+  check('live data resumes after the car report', rpmAfter > 300, 'rpm ' + Math.round(rpmAfter));
+
   // connection log
   await page.click('nav button[data-v=set]');
   await page.locator('#connLog').scrollIntoViewIfNeeded();
@@ -189,7 +198,7 @@ const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isM
   console.log('\n--- connection log from the fake-adapter run ---\n' + log + '\n');
   // adapter goes silent mid-drive: timeouts must not push the connect details out of the log
   await page.evaluate(() => { window.__ble.silent = true; });
-  await sleep(remote ? 20000 : 45000);
+  await sleep(45000);
   await page.click('nav button[data-v=set]');
   const log2 = (await page.textContent('#connLog')).split('\n');
   check('silent adapter: device and service lines survive, log stays within 100 lines', log2.length <= 100 && /picked device "VEEPEAK"/.test(log2.slice(0, 5).join('\n')) && log2.some(l => /using service fff0/.test(l)) && log2.some(l => /TIMEOUT/.test(l)) && log2.some(l => /not logging each one/.test(l)), log2.length + ' lines');

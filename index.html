@@ -159,7 +159,7 @@ nav button.act::after{content:"";position:absolute;top:0;left:32%;right:32%;heig
 .modal{position:fixed;inset:0;background:rgba(3,8,22,.7);display:none;align-items:flex-end;justify-content:center;z-index:50}
 .modal .sheet{background:#0E2152;border:1px solid var(--rule2);border-radius:22px 22px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));width:100%;max-width:720px}
 pre{white-space:pre-wrap}
-#connLog{margin:10px 0 0;max-height:300px;overflow:auto;padding:10px;border-radius:12px;background:rgba(7,18,48,.5);border:1px solid var(--rule);font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;color:var(--mut);word-break:break-word}
+#connLog,.logbox{margin:10px 0 0;max-height:300px;overflow:auto;padding:10px;border-radius:12px;background:rgba(7,18,48,.5);border:1px solid var(--rule);font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;color:var(--mut);word-break:break-word}
 body.driving .park-only{display:none}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
@@ -220,6 +220,7 @@ body.driving .park-only{display:none}
     <div class="small muted" id="healthNote">Connect to the car or start the simulator, then read it here.</div>
     <button class="btn pri" id="bCodes">Read trouble codes</button>
     <div class="row"><button class="btn" id="bReady">Smog readiness</button><button class="btn" id="bVin">Read VIN</button></div>
+    <button class="btn" id="bSurvey">Car report: what this car can tell us</button>
     <button class="btn bad" id="bClear">Clear codes</button>
   </div>
   <div id="healthOut"></div>
@@ -1022,6 +1023,56 @@ $('#bReady').onclick = () => { if (needConn()) return; withPause(async () => {
 $('#bVin').onclick = () => { if (needConn()) return; withPause(async () => {
   let vin = ''; try { const b = payload(await cmd('0902', 4000, true)); clog('> 0902   < (answered; VIN not written to the log)'); const i = b.findIndex((v, k) => v === 0x49 && b[k + 1] === 0x02); vin = b.slice(i + 3).filter(c => c >= 48 && c <= 90).map(c => String.fromCharCode(c)).join('').slice(-17); } catch (e) {}
   $('#healthOut').innerHTML = `<div class="card"><div class="kv"><span>VIN</span><b>${esc(vin || 'not reported')}</b></div><div class="small muted" style="margin-top:8px">Check open recalls with this VIN at nhtsa.gov/recalls.</div></div>`;
+}); };
+/* Car report: a read-only survey of everything the car answers over standard OBD-II, as one block of text to copy */
+const hex2 = n => n.toString(16).toUpperCase().padStart(2, '0');
+function showReport(report) {
+  const n = (report.match(/^Supported live-data items \((\d+)\)/m) || [])[1];
+  $('#healthOut').innerHTML = `<div class="card"><b>Car report ready${n ? ': ' + n + ' live-data items supported' : ''}</b><div class="small muted">Read-only. The VIN is left out on purpose.</div><button class="btn pri" id="bCopyReport">Copy car report</button><pre class="logbox" id="carReport"></pre></div>`;
+  $('#carReport').textContent = report;
+  $('#bCopyReport').onclick = () => copyText(report, 'Car report copied. Paste it into a message.');
+}
+$('#bSurvey').onclick = () => { if (needConn()) return; withPause(async () => {
+  const out = $('#healthOut'), L = [];
+  const step = t => { out.innerHTML = '<div class="card muted">Asking the car what it supports: ' + esc(t) + '… This takes about half a minute. Stay parked.</div>'; };
+  const ask = async (c, t = 3000) => { let r; try { r = showResp(await cmd(c, t, true)); } catch (e) { r = '! ' + errText(e); } L.push(c.padEnd(6) + ' ' + r); return r; };
+  L.push('ImprezaLog car report, ' + new Date().toLocaleString(), navigator.userAgent, 'Adapter: ' + (App.link && App.link.name));
+  step('adapter');
+  L.push('', '-- adapter --');
+  for (const c of ['ATI', 'AT@1', 'ATDP', 'ATDPN', 'ATRV']) await ask(c, 1500);
+  step('which computers answer');
+  L.push('', '-- which computers answer (headers on) --');
+  await ask('ATH1', 1500); await ask('0100', 5000);
+  if (!/OK/.test(await ask('ATH0', 1500))) await ask('ATH0', 1500);     // always put headers back off
+  step('live data');
+  L.push('', '-- live data (mode 01): support bitmaps --');
+  const sup = [];
+  for (let base = 0; base <= 0xC0; base += 0x20) {
+    const pid = hex2(base); let b = null;
+    try { const r = await cmd('01' + pid, 3000, true); L.push('01' + pid + '   ' + showResp(r)); b = pidBytes(r, 1, pid); } catch (e) { L.push('01' + pid + '   ! ' + errText(e)); }
+    if (!b || b.length < 4) break;
+    for (let i = 0; i < 32; i++) if (b[i >> 3] & (0x80 >> (i & 7))) sup.push(hex2(base + i + 1));
+    if (!(b[3] & 1)) break;
+  }
+  L.push('Supported live-data items (' + sup.length + '): ' + sup.join(' '));
+  L.push('', '-- live data (mode 01): one reading of each --');
+  for (const p of sup) {
+    if (parseInt(p, 16) % 0x20 === 0) continue;                         // bitmap PIDs, already shown
+    const r = await ask('01' + p, 2000), def = PIDS[p], b = def && pidBytes(r, 1, p);
+    if (b && b.length >= def.n) L[L.length - 1] += '   = ' + def.k + ' ' + (+def.f(b).toFixed(2));
+  }
+  step('vehicle info');
+  L.push('', '-- vehicle info (mode 09; VIN skipped on purpose) --');
+  await ask('0900'); await ask('0904', 4000); await ask('0906', 4000); await ask('090A', 4000);
+  step('monitor tests and codes');
+  L.push('', '-- on-board monitor tests (mode 06): support bitmap --');
+  await ask('0600');
+  L.push('', '-- codes: stored, pending, permanent --');
+  await ask('03', 4000); await ask('07', 4000); await ask('0A', 4000);
+  const report = L.join('\n');
+  LS.set('carReport', report);
+  clog('Car report run: ' + sup.length + ' live-data items supported');
+  showReport(report);
 }); };
 $('#bClear').onclick = () => { if (needConn()) return;
   sheet(`<h3>Clear trouble codes?</h3><div class="small muted">This turns off the check-engine light <b>but also erases freeze-frame data and resets readiness monitors and learned fuel trims</b>. A smog check will fail until you’ve driven a few days. Read and note your codes first. Only do this with the engine OFF (ignition ON).</div><div class="row"><button class="btn" data-x="close">Cancel</button><button class="btn bad" id="cConfirm">Yes, clear codes</button></div>`);
