@@ -435,6 +435,14 @@ const FAST = ['0C', '0D', '04', '11', '10'], MED = ['06', '07', '0E', '0B', '42'
 const FIELDS = ['rpm', 'spd', 'load', 'thr', 'maf', 'stft', 'ltft', 'tim', 'map', 'volt', 'ect', 'iat', 'fuel'];
 
 /* ================= transports ================= */
+const BLE_DESCRIPTOR = /^29[0-9a-f]{2}$/;       // 0x2900-0x29FF are descriptor UUIDs, never a data channel
+const BLE_KNOWN = {                             // service -> the notify / write characteristics that carry the serial data
+  'fff0': { n: 'fff1', w: 'fff2' },
+  'ffe0': { n: 'ffe1', w: 'ffe1' },
+  '18f0': { n: '2af0', w: '2af1' },
+  'e7810a71-73ae-499d-8c15-faa9aef0c3f2': { n: 'bef8d6c9-9c21-4c9e-b632-bd58c1009f9f', w: 'bef8d6c9-9c21-4c9e-b632-bd58c1009f9f' },
+  '6e400001-b5a3-f393-e0a9-e50e24dcca9e': { n: '6e400003-b5a3-f393-e0a9-e50e24dcca9e', w: '6e400002-b5a3-f393-e0a9-e50e24dcca9e' }
+};
 class BleLink {
   constructor() { this.buf = ''; this.pending = null; this.chain = Promise.resolve(); this.enc = new TextEncoder(); this.dec = new TextDecoder(); }
   async connect() {
@@ -445,7 +453,14 @@ class BleLink {
     });
     this.name = this.dev.name || 'Adapter';
     clog(`BLE: picked device "${this.dev.name || '(no name)'}" id ${this.dev.id}`);
-    this.dev.addEventListener('gattserverdisconnected', () => { clog('BLE: adapter disconnected'); if (this.pending) { this.pending.rej(new Error('DISCONNECTED')); this.pending = null; } this.ondisconnect && this.ondisconnect(); });
+    // "down" makes one physical disconnect count once, however many events the browser fires; "dead" silences a link we gave up on
+    this.dev.addEventListener('gattserverdisconnected', () => {
+      if (this.dead || this.down) return;
+      this.down = true;
+      clog('BLE: adapter disconnected');
+      if (this.pending) { clearTimeout(this.pending.to); this.pending.rej(new Error('DISCONNECTED')); this.pending = null; }
+      this.ondisconnect && this.ondisconnect();
+    });
     await this.attach();
   }
   async attach() {
@@ -453,21 +468,37 @@ class BleLink {
     const srv = await this.dev.gatt.connect();
     const services = await srv.getPrimaryServices();
     clog(`BLE: ${services.length} service(s) found: ${services.map(s => shortUuid(s.uuid)).join(', ') || 'none'}`);
+    if (this.n && this.onChar) { try { this.n.removeEventListener('characteristicvaluechanged', this.onChar); } catch (e) {} }
     this.w = this.n = null;
+    // 1) list everything and build candidates: known serial layouts first, then "first write + any notify" per service
+    const known = [], generic = [];
     for (const s of services) {
-      let chars; try { chars = await s.getCharacteristics(); } catch (e) { clog(`BLE: service ${shortUuid(s.uuid)}: can't list characteristics (${errText(e)})`); continue; }
-      clog(`BLE: service ${shortUuid(s.uuid)}: ` + chars.map(c => shortUuid(c.uuid) + '[' + ['read', 'write', 'writeWithoutResponse', 'notify', 'indicate'].filter(k => c.properties[k]).join(',') + ']').join(' '));
-      if (this.w) continue;                      // already picked; keep listing the rest for the log
-      let w = null, n = null;
-      for (const c of chars) {
-        if (!w && (c.properties.write || c.properties.writeWithoutResponse)) w = c;
-        if (!n && (c.properties.notify || c.properties.indicate)) n = c;
-      }
-      if (w && n) { this.w = w; this.n = n; clog(`BLE: using service ${shortUuid(s.uuid)}, write ${shortUuid(w.uuid)}, notify ${shortUuid(n.uuid)}`); }
+      const su = shortUuid(s.uuid);
+      let chars; try { chars = await s.getCharacteristics(); } catch (e) { clog(`BLE: service ${su}: can't list characteristics (${errText(e)})`); continue; }
+      clog(`BLE: service ${su}: ` + chars.map(c => shortUuid(c.uuid) + '[' + ['read', 'write', 'writeWithoutResponse', 'notify', 'indicate'].filter(k => c.properties[k]).join(',') + ']').join(' '));
+      // some adapters (Veepeak) list a "characteristic" with a descriptor UUID (0x29xx, e.g. 2902); it can't be subscribed to
+      const usable = chars.filter(c => !BLE_DESCRIPTOR.test(shortUuid(c.uuid)));
+      const canW = c => c.properties.write || c.properties.writeWithoutResponse, canN = c => c.properties.notify || c.properties.indicate;
+      const notifs = usable.filter(canN), pair = BLE_KNOWN[su];
+      const kw = pair && usable.find(c => shortUuid(c.uuid) === pair.w && canW(c)), kn = pair && notifs.find(c => shortUuid(c.uuid) === pair.n);
+      if (kw && kn) known.push({ su, w: kw, ns: [kn, ...notifs.filter(c => c !== kn)] });
+      else { const w = usable.find(canW); if (w && notifs.length) generic.push({ su, w, ns: notifs }); }
     }
-    if (!this.w) { clog('BLE: no service has both a write and a notify characteristic'); throw new Error('This device has no serial (write + notify) channel. Is it an OBD adapter?'); }
-    await this.n.startNotifications();
-    this.n.addEventListener('characteristicvaluechanged', e => this.onData(e.target.value));
+    // 2) subscribe: if one notify characteristic refuses, try the next one
+    for (const cand of [...known, ...generic]) {
+      for (const n of cand.ns) {
+        try { await n.startNotifications(); }
+        catch (e) { clog(`BLE: service ${cand.su}: notify ${shortUuid(n.uuid)} refused (${errText(e)}); trying the next one`); continue; }
+        this.w = cand.w; this.n = n;
+        clog(`BLE: using service ${cand.su}, write ${shortUuid(cand.w.uuid)}, notify ${shortUuid(n.uuid)}`);
+        break;
+      }
+      if (this.w) break;
+    }
+    if (!this.w) { clog('BLE: no service gave a working write + notify pair'); throw new Error('This device has no serial (write + notify) channel. Is it an OBD adapter?'); }
+    this.onChar = e => this.onData(e.target.value);
+    this.n.addEventListener('characteristicvaluechanged', this.onChar);
+    this.down = false;
     clog('BLE: notifications on, serial channel ready');
   }
   async reconnect() { await this.attach(); }
@@ -493,7 +524,7 @@ class BleLink {
     };
     const r = this.chain.then(run, run); this.chain = r.catch(() => {}); return r;
   }
-  close() { try { this.closing = true; this.dev && this.dev.gatt.disconnect(); } catch (e) {} }
+  close() { try { this.closing = true; this.dead = true; this.dev && this.dev.gatt.disconnect(); } catch (e) {} }
 }
 
 /* Simulated 2018 Impreza (FB20 + CVT) incl. the "stumble at stop" behavior */
@@ -640,7 +671,7 @@ $('#bConnect').onclick = async () => {
       catch (e) {
         setConn('Not connected');
         clog('BLE: connect failed: ' + errText(e));
-        try { link.closing = true; link.dev && link.dev.gatt.disconnect(); } catch (x) {}
+        link.close();
         if (e.name === 'NotFoundError') return; // user cancelled
         if (e.name === 'SecurityError' || /permission|policy|disallowed|not allowed/i.test(e.message)) return btUnavailable();
         connectProblem('Couldn’t connect: ' + e.message + '.');
@@ -682,7 +713,7 @@ async function onDisconnect(link) {
   const stale = () => link.closing || App.link !== link;   // user stopped, or connected again with a new link
   if (stale()) return;
   if (!link.started) {             // dropped before a drive ever started (e.g. unplugged after "car isn't answering"): no auto-reconnect, the user taps Connect
-    link.closing = true; App.link = null; setConn('Not connected');
+    link.closing = true; link.dead = true; App.link = null; setConn('Not connected');
     clog('Adapter dropped before live data started; tap Connect adapter to try again');
     return;
   }

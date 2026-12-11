@@ -154,6 +154,12 @@ const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isM
     const mkChar = (uuid, props) => Object.assign(new EventTarget(), { uuid: full(uuid), properties: Object.assign({ read: false, write: false, writeWithoutResponse: false, notify: false, indicate: false }, props) });
     const notify = mkChar('fff1', { notify: true, read: true }), write = mkChar('fff2', { write: true, writeWithoutResponse: true });
     notify.startNotifications = async () => notify;
+    // what the real Veepeak OBDCheck BLE does: a 2902 entry listed first that can't be subscribed to
+    const bogus = mkChar('2902', { notify: true });
+    bogus.startNotifications = async () => { window.__ble.bogusTried = true; const e = new Error('GATT Error: Not supported.'); e.name = 'NotSupportedError'; throw e; };
+    // a second notify characteristic that also refuses, so the "try the next one" path is exercised too (hidden unless asked for)
+    const flaky = mkChar('fff3', { notify: true });
+    flaky.startNotifications = async () => { const e = new Error('GATT Error: Not supported.'); e.name = 'NotSupportedError'; throw e; };
     let sim = null, inbuf = '';
     const reply = text => { const bytes = new TextEncoder().encode(text); let i = 0; const pump = () => { if (i >= bytes.length) return; const chunk = bytes.slice(i, i + 20); i += 20; notify.value = new DataView(chunk.buffer); notify.dispatchEvent(new Event('characteristicvaluechanged')); setTimeout(pump, 2); }; setTimeout(pump, 5); };
     write.writeValueWithoutResponse = write.writeValue = async buf => {
@@ -168,10 +174,16 @@ const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isM
       const r = await sim.send(c);
       reply((/^AT|^ST/.test(c) ? r : r.replace(/ /g, '')) + '\r\r>');   // ATS0: no spaces, like the real adapter
     };
-    const service = { uuid: full('fff0'), getCharacteristics: async () => [notify, write] };
-    const generic = { uuid: full('18f0'), getCharacteristics: async () => [mkChar('2af0', { notify: true }), mkChar('2af1', { write: true })] };
+    // layout "plain" (default) is the Veepeak one; "unknown" is an unlisted service where the first two notify candidates fail
+    const layout = new URLSearchParams(location.search).get('ble') || 'plain';
+    const service = layout === 'unknown'
+      ? { uuid: full('ae30'), getCharacteristics: async () => [bogus, flaky, notify, write] }
+      : { uuid: full('fff0'), getCharacteristics: async () => [bogus, notify, write] };
+    const g0 = mkChar('2af0', { notify: true }), g1 = mkChar('2af1', { write: true });
+    g0.startNotifications = async () => g0; g1.writeValue = g1.writeValueWithoutResponse = async () => {};
+    const generic = { uuid: full('18f0'), getCharacteristics: async () => [g0, g1] };
     const dev = Object.assign(new EventTarget(), { name: 'VEEPEAK', id: 'fake-1' });
-    dev.gatt = { connected: false, connect: async () => { dev.gatt.connected = true; return { getPrimaryServices: async () => [service, generic] }; }, disconnect: () => { dev.gatt.connected = false; dev.dispatchEvent(new Event('gattserverdisconnected')); } };
+    dev.gatt = { connected: false, connect: async () => { dev.gatt.connected = true; return { getPrimaryServices: async () => layout === 'unknown' ? [service] : [service, generic] }; }, disconnect: () => { dev.gatt.connected = false; dev.dispatchEvent(new Event('gattserverdisconnected')); dev.dispatchEvent(new Event('gattserverdisconnected')); } };
     window.__ble.dev = dev;
     Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: { requestDevice: async o => { window.__ble.options = o; return dev; } } });
   };
@@ -194,6 +206,7 @@ const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isM
   await page.locator('#connLog').scrollIntoViewIfNeeded();
   const log = await page.textContent('#connLog');
   check('log records device, services, characteristics picked and the failure', /picked device "VEEPEAK"/.test(log) && /2 service\(s\) found: fff0, 18f0/.test(log) && /using service fff0, write fff2, notify fff1/.test(log) && /UNABLE TO CONNECT/.test(log));
+  check('Veepeak layout: the 2902 entry is listed in the log but never subscribed to', /service fff0: 2902\[notify\] fff1/.test(log) && !/notify 2902/.test(log) && !(await page.evaluate(() => window.__ble.bogusTried)));
   await page.screenshot({ path: join(shots, '12-ble-log.png') });
   console.log('\n--- connection log from the fake-adapter run ---\n' + log + '\n');
   // adapter goes silent mid-drive: timeouts must not push the connect details out of the log
@@ -225,8 +238,28 @@ const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isM
   await page2.click('nav button[data-v=set]');
   const log3 = await page2.textContent('#connLog');
   check('unplug after failed try, reconnect: session stays live, no stale reconnect loop', pillAfterDrop === 'Not connected' && st.live && st.running && st.pill === 'VEEPEAK' && st.rpm > 300 && !/Reconnect attempt/.test(log3) && (log3.match(/> ATZ/g) || []).length === 2, `after drop "${pillAfterDrop}", pill "${st.pill}", live ${st.live}, running ${st.running}, rpm ${Math.round(st.rpm)}, ATZ x${(log3.match(/> ATZ/g) || []).length}`);
+  check('"adapter disconnected" is logged once per disconnect', (log3.match(/adapter disconnected/g) || []).length === 1, (log3.match(/adapter disconnected/g) || []).length + ' line(s)');
   check('no console errors (unplug run)', errors2.length === 0, errors2.slice(0, 5).join(' | '));
   await ctx2.close();
+
+  // unlisted service where notify candidates refuse: the app must walk on to the one that works
+  const ctx3 = await browser.newContext(phone);
+  const page3 = await ctx3.newPage();
+  const errors3 = [];
+  page3.on('console', m => { if (m.type() === 'error') errors3.push(m.text()); });
+  page3.on('pageerror', e => errors3.push('pageerror: ' + e.message));
+  await page3.addInitScript(fakeBle);
+  await page3.goto(base + '?ble=unknown', { waitUntil: 'load' });
+  await page3.evaluate(() => { window.__ble.ignition = true; });
+  await page3.click('#bConnect');
+  await page3.waitForSelector('#liveWrap', { state: 'visible', timeout: 40000 });
+  await sleep(3000);
+  const rpm3 = await page3.evaluate(() => window.__app.App.live.rpm);
+  await page3.click('nav button[data-v=set]');
+  const log4 = await page3.textContent('#connLog');
+  check('notify refused: falls back to the next characteristic, finishes setup, live RPM', rpm3 > 300 && /notify fff3 refused \(NotSupportedError: GATT Error: Not supported\.\); trying the next one/.test(log4) && /using service ae30, write fff2, notify fff1/.test(log4) && !/notify 2902/.test(log4), 'rpm ' + Math.round(rpm3));
+  check('no console errors (fallback run)', errors3.length === 0, errors3.slice(0, 5).join(' | '));
+  await ctx3.close();
 }
 
 await browser.close();
