@@ -1,0 +1,1148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B1A3D">
+<title>ImprezaLog</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Saira:wght@400;500;600&family=Saira+Semi+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Rally-livery night cluster: WR-blue night, ivory gauge ink, gold, signal red */
+:root{
+  --night:#071230; --blue:#0F2457; --blue2:#163275;
+  --panel:rgba(22,50,117,.34); --panel-hi:rgba(34,70,150,.42);
+  --rule:rgba(242,235,221,.11); --rule2:rgba(242,235,221,.2);
+  --ivory:#F2EBDD; --mut:rgba(242,235,221,.62); --dim:rgba(242,235,221,.38);
+  --gold:#D9A441; --gold-ink:#1A1405; --red:#FF4B2B; --cyan:#7FC8FF; --ok:#9AD9AE;
+  --cond:"Saira Semi Condensed","Saira",system-ui,-apple-system,sans-serif;
+  --sans:"Saira",system-ui,-apple-system,sans-serif;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{background:var(--night)}
+body{margin:0;color:var(--ivory);font:400 15px/1.5 "Saira",system-ui,-apple-system,sans-serif;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);min-height:100vh}
+body::before{content:"";position:fixed;inset:0;z-index:-1;background:
+  radial-gradient(90% 55% at 50% 0%,rgba(46,92,196,.55),transparent 70%),
+  radial-gradient(60% 40% at 100% 100%,rgba(217,164,65,.08),transparent 70%),
+  linear-gradient(180deg,#0E2256 0%,#0A1A42 40%,#071230 100%)}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+button{font-family:inherit}
+
+header{display:flex;align-items:center;justify-content:space-between;padding:14px 18px 6px;max-width:720px;margin:0 auto}
+.brand{font:700 21px/1 var(--cond);letter-spacing:.2px}
+.brand b{color:var(--gold);font-weight:700}
+.pill{display:inline-flex;align-items:center;gap:7px;font:500 13px/1 var(--sans);padding:7px 12px;border-radius:99px;background:rgba(7,18,48,.55);border:1px solid var(--rule2);color:var(--mut);white-space:nowrap}
+.pill::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--dim)}
+.pill.on{color:var(--ivory)}.pill.on::before{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.pill.sim{color:var(--gold)}.pill.sim::before{background:var(--gold);box-shadow:0 0 8px var(--gold)}
+
+main{padding:0 16px calc(100px + env(safe-area-inset-bottom));max-width:720px;margin:0 auto}
+section{display:none}section.act{display:block}
+h2{font:600 19px/1.2 var(--cond);margin:28px 2px 10px;color:var(--ivory)}
+h3{font:600 18px/1.25 var(--cond);margin:0 0 6px}
+.muted{color:var(--mut)}.small{font-size:14px}.tiny{font-size:12.5px}
+
+/* ---------- tachometer (the one loud thing) ---------- */
+.tach{position:relative;margin:2px -6px 0}
+.tach svg{width:100%;height:auto;display:block;overflow:visible}
+.tach .glow{position:absolute;left:50%;top:44%;width:70%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle,rgba(127,200,255,.14),transparent 65%);pointer-events:none;transition:background .4s}
+.tach.alarm .glow{background:radial-gradient(circle,rgba(255,75,43,.38),transparent 65%);animation:alarm 0.6s ease-in-out 4 alternate}
+@keyframes alarm{from{opacity:.4}to{opacity:1}}
+.t-num{font-family:var(--cond);fill:var(--ivory)}
+.t-lbl{font:500 13px var(--sans);fill:var(--mut)}
+.t-tick{stroke:var(--ivory)}
+
+/* stat strip under the gauge */
+.strip{display:grid;grid-template-columns:1fr 1fr 1fr;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);margin-top:-4px}
+.strip>div{padding:10px 4px 11px;text-align:center}
+.strip>div+div{border-left:1px solid var(--rule)}
+.strip .v{font:600 26px/1.1 var(--cond);font-variant-numeric:tabular-nums}
+.strip .l{font-size:12.5px;color:var(--mut)}
+
+/* buttons */
+.btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;padding:14px;border-radius:14px;border:1px solid var(--rule2);background:rgba(7,18,48,.35);color:var(--ivory);font:600 16px/1.2 var(--sans);margin-top:10px;cursor:pointer;transition:transform .08s}
+.btn:active{transform:scale(.985)}
+.btn.pri{background:var(--ivory);border-color:var(--ivory);color:var(--blue)}
+.btn.bad{border-color:rgba(255,75,43,.45);color:#FFB4A6;background:rgba(255,75,43,.08)}
+.btn.mark{background:var(--gold);border-color:var(--gold);color:var(--gold-ink);padding:16px 18px;margin-top:16px;justify-content:space-between;text-align:left;border-radius:16px;box-shadow:0 10px 30px -12px rgba(217,164,65,.6)}
+.btn.mark .t{font:700 19px/1.15 var(--cond)}.btn.mark .s{display:block;font:500 13px/1.3 var(--sans);opacity:.75}
+.btn.mark svg{flex:none}
+.row{display:flex;gap:10px}.row .btn{flex:1}
+
+/* connect */
+.connect{padding:6px 2px 4px}
+.connect p{margin:6px 0 2px;color:var(--mut);font-size:14.5px;max-width:52ch}
+
+/* panels */
+.panel{background:var(--panel);border:1px solid var(--rule);border-radius:18px;padding:4px 16px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.panel.pad{padding:16px}
+.card{background:var(--panel);border:1px solid var(--rule);border-radius:18px;padding:16px;margin-bottom:12px}
+
+/* instrument rows */
+.mrow{padding:12px 0 13px;border-bottom:1px solid var(--rule)}
+.mrow:last-child{border-bottom:0}
+.mhead{display:flex;justify-content:space-between;align-items:baseline}
+.mhead span{color:var(--mut);font-size:14px}
+.mhead b{font:600 21px/1 var(--cond);font-variant-numeric:tabular-nums}
+.mhead b small{font:500 12.5px var(--sans);color:var(--mut);margin-left:3px}
+.mbar{position:relative;height:5px;border-radius:3px;background:rgba(242,235,221,.08);margin-top:8px;overflow:hidden}
+.mbar .z{position:absolute;top:0;bottom:0;opacity:.5}
+.mbar .z.warn{background:var(--gold)}.mbar .z.bad{background:var(--red)}.mbar .z.cold{background:var(--cyan)}
+.mbar .f{position:absolute;top:0;bottom:0;left:0;border-radius:3px;background:var(--ivory);transition:width .25s,left .25s,background .25s}
+.mbar .c{position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:var(--rule2)}
+.mrow.warn b{color:var(--gold)}.mrow.warn .f{background:var(--gold)}
+.mrow.bad b{color:var(--red)}.mrow.bad .f{background:var(--red)}
+.mrow.cold .f{background:var(--cyan)}
+
+/* idle legend */
+.idle{display:flex;gap:12px;align-items:flex-start;padding:14px 2px 2px;font-size:14px;color:var(--mut)}
+.idle b{color:var(--ivory);font-weight:600}
+.sw{flex:none;width:22px;height:4px;border-radius:2px;margin-top:9px;background:var(--gold)}
+.sw.red{background:var(--red);width:4px;height:14px;margin-top:4px}
+
+/* chart */
+canvas{width:100%;display:block}
+.chartbox{padding:12px 4px 4px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:var(--mut);margin:8px 2px 0}
+.legend i{display:inline-block;width:12px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+
+/* lists, events, tags */
+.list .it{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid var(--rule);cursor:pointer}
+.list .it:last-child{border-bottom:0}
+.list .it>span{white-space:nowrap}
+.tag{display:inline-block;font:600 12px/1 var(--sans);padding:5px 9px;border-radius:99px;margin-right:8px;vertical-align:1px}
+.tag.high{background:rgba(255,75,43,.16);color:#FF9C88}.tag.med{background:rgba(217,164,65,.16);color:#F0C677}.tag.low{background:rgba(127,200,255,.14);color:var(--cyan)}.tag.ok{background:rgba(154,217,174,.14);color:var(--ok)}
+.tl{position:relative;padding-left:18px}
+.tl .it{cursor:default}
+.tl .it::before{content:"";position:absolute;left:0;width:8px;height:8px;border-radius:50%;background:var(--red);box-shadow:0 0 10px var(--red);transform:translateY(1px)}
+.tl .it.low::before{background:var(--cyan);box-shadow:none}
+.tl .it.med::before{background:var(--gold);box-shadow:none}
+
+.trip{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:14px 0;border-bottom:1px solid var(--rule);cursor:pointer}
+.trip:last-child{border-bottom:0}
+.trip .when{font:600 17px/1.2 var(--cond)}
+.trip .meta{color:var(--mut);font-size:13.5px}
+.trip .mpg{grid-row:1/3;grid-column:2;text-align:right;align-self:center}
+.trip .mpg b{display:block;font:600 26px/1 var(--cond)}.trip .mpg span{font-size:12px;color:var(--mut)}
+.trip svg{grid-column:1/3;width:100%;height:30px;margin-top:6px}
+
+.kv{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--rule);font-size:14.5px}.kv:last-child{border-bottom:0}
+.kv span{color:var(--mut)}.kv b{font-weight:600;font-variant-numeric:tabular-nums}
+.tip{padding:12px 14px;border-left:3px solid var(--gold);background:rgba(7,18,48,.4);border-radius:0 12px 12px 0;margin-top:10px;font-size:14.5px;max-width:70ch}
+.tip.warn{border-color:var(--red)}
+.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);margin:12px 0 6px}
+.grid3 .g{padding:10px 4px;text-align:center}.grid3 .g+.g{border-left:1px solid var(--rule)}
+.grid3 .l{font-size:12.5px;color:var(--mut)}.grid3 .v{font:600 28px/1.1 var(--cond)}
+.back{background:none;border:0;color:var(--gold);font:600 15px var(--sans);padding:8px 0 12px;cursor:pointer}
+.status{display:flex;align-items:center;gap:14px}
+.status .ring{flex:none;width:52px;height:52px;border-radius:50%;display:grid;place-items:center;font:700 20px var(--cond);border:2px solid var(--ok);color:var(--ok)}
+.status .ring.bad{border-color:var(--red);color:var(--red)}
+
+input,select{width:100%;background:rgba(7,18,48,.5);border:1px solid var(--rule2);color:var(--ivory);border-radius:12px;padding:12px;font:500 15px var(--sans)}
+label{display:block;font-size:14px;color:var(--mut);margin:14px 0 6px}
+
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:center;background:rgba(7,18,48,.86);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--rule);padding-bottom:env(safe-area-inset-bottom);z-index:20}
+nav .in{display:flex;width:100%;max-width:720px}
+nav button{flex:1;background:none;border:0;color:var(--dim);padding:10px 0 11px;font:500 12.5px var(--sans);position:relative}
+nav button svg{display:block;margin:0 auto 3px;width:22px;height:22px}
+nav button.act{color:var(--ivory)}
+nav button.act::after{content:"";position:absolute;top:0;left:32%;right:32%;height:2px;border-radius:2px;background:var(--gold);box-shadow:0 0 10px var(--gold)}
+
+.toast{position:fixed;left:16px;right:16px;top:calc(12px + env(safe-area-inset-top));max-width:690px;margin:0 auto;background:rgba(20,12,4,.92);border:1px solid var(--gold);color:#FBE3B0;padding:13px 16px;border-radius:14px;z-index:40;font-weight:500;display:none;box-shadow:0 14px 40px -10px rgba(0,0,0,.6)}
+.modal{position:fixed;inset:0;background:rgba(3,8,22,.7);display:none;align-items:flex-end;justify-content:center;z-index:50}
+.modal .sheet{background:#0E2152;border:1px solid var(--rule2);border-radius:22px 22px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));width:100%;max-width:720px}
+pre{white-space:pre-wrap}
+#connLog{margin:10px 0 0;max-height:300px;overflow:auto;padding:10px;border-radius:12px;background:rgba(7,18,48,.5);border:1px solid var(--rule);font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;color:var(--mut);word-break:break-word}
+body.driving .park-only{display:none}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">Impreza<b>Log</b></div>
+  <div id="conn" class="pill">Not connected</div>
+</header>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<main>
+<!-- DRIVE -->
+<section id="v-drive" class="act">
+  <div class="tach" id="tach" aria-label="Tachometer"><div class="glow"></div><svg id="tachSvg" viewBox="0 0 320 262"></svg></div>
+
+  <div class="strip">
+    <div><div class="v" id="mpgi">–</div><div class="l">MPG now</div></div>
+    <div><div class="v" id="mpgt">–</div><div class="l">Trip MPG</div></div>
+    <div><div class="v" id="tripT">–</div><div class="l" id="tripD">Trip</div></div>
+  </div>
+
+  <div class="connect park-only" id="connectCard">
+    <p>Plug the adapter into the port under the dash, left of the steering column. Turn the car on, then connect.</p>
+    <button class="btn pri" id="bConnect"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7l10 10-5 5V2l5 5L7 17"/></svg>Connect adapter</button>
+    <button class="btn" id="bSim">Try the simulator</button>
+    <div id="btHelp" class="small" style="display:none"></div>
+  </div>
+
+  <div id="liveWrap" style="display:none">
+    <button class="btn mark" id="bMark"><span><span class="t">Mark this moment</span><span class="s">Saves the 60 s before and 30 s after</span></span><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg></button>
+
+    <div class="idle">
+      <div class="sw"></div><div>Normal warm idle <b id="baseline">is being learned</b>. The gold band on the gauge marks it.</div>
+    </div>
+    <div class="idle" style="padding-top:8px">
+      <div class="sw red"></div><div>You’ll get an alert if RPM drops below <b id="thresh">–</b> while stopped. <span id="evCount"></span></div>
+    </div>
+
+    <h2>Last minute</h2>
+    <div class="panel chartbox">
+      <canvas id="liveChart" height="150"></canvas>
+      <div class="legend"><span><i style="background:#F2EBDD"></i>RPM</span><span><i style="background:#7FC8FF"></i>Speed</span><span><i style="background:#D9A441"></i>Load</span><span><i style="background:#FF4B2B;height:1px"></i>Alert line</span></div>
+    </div>
+
+    <h2>Engine</h2>
+    <div class="panel" id="meters"></div>
+
+    <div id="recentEv"></div>
+    <button class="btn bad" id="bStop" style="margin-top:22px">Stop and save trip</button>
+  </div>
+</section>
+
+<!-- HEALTH -->
+<section id="v-health">
+  <h2 style="margin-top:14px">Scan tool</h2>
+  <div class="card">
+    <div class="small muted" id="healthNote">Connect to the car or start the simulator, then read it here.</div>
+    <button class="btn pri" id="bCodes">Read trouble codes</button>
+    <div class="row"><button class="btn" id="bReady">Smog readiness</button><button class="btn" id="bVin">Read VIN</button></div>
+    <button class="btn bad" id="bClear">Clear codes</button>
+  </div>
+  <div id="healthOut"></div>
+  <h2>Known issues for your car</h2>
+  <div class="card small">
+    <div class="muted">If the engine dips or stalls as you come to a stop, ask the dealer about <b style="color:var(--ivory)">Subaru TSB WTT-79</b>, an engine computer reprogram for 2017–2019 Impreza CVT models with the A/C variable compressor. Ignition-coil (WRE-21) and fuel-pump recalls also cover stalling on some 2018 Imprezas. Check your VIN at nhtsa.gov/recalls.</div>
+  </div>
+</section>
+
+<!-- TRIPS -->
+<section id="v-trips">
+  <div id="tripsList"></div>
+  <div id="tripDetail" style="display:none"></div>
+  <div id="eventDetail" style="display:none"></div>
+</section>
+
+<!-- SETTINGS -->
+<section id="v-set">
+  <h2 style="margin-top:14px">Alerts</h2>
+  <div class="card">
+    <label for="sDip">Alert when idle drops this far below normal</label>
+    <select id="sDip"><option value="12">12%, very sensitive</option><option value="18">18%, recommended</option><option value="25">25%</option><option value="32">32%, big dips only</option></select>
+    <label for="sFloor">Always alert below (rpm)</label>
+    <input id="sFloor" type="number" inputmode="numeric">
+    <label for="sVoice">Spoken alerts</label>
+    <select id="sVoice"><option value="1">On</option><option value="0">Off, beep only</option></select>
+    <button class="btn" id="bResetBase">Re-learn my normal idle</button>
+  </div>
+  <h2>Fuel</h2>
+  <div class="card">
+    <label for="sPrice">Gas price ($ per gallon)</label>
+    <input id="sPrice" type="number" step="0.01" inputmode="decimal">
+    <label for="sCorr">MPG correction (1.00 means none; adjust after checking a full tank)</label>
+    <input id="sCorr" type="number" step="0.01" inputmode="decimal">
+  </div>
+  <h2>Simulator</h2>
+  <div class="card">
+    <label for="sSimSpeed">Simulator speed</label>
+    <select id="sSimSpeed"><option value="1">Real time</option><option value="3">3× faster</option></select>
+  </div>
+  <h2>Remote start</h2>
+  <div class="card small muted">It can’t be done through the OBD-II port. For a 2018 Impreza with push-button start and CVT, the options are Subaru’s dealer-installed Remote Engine Starter or an aftermarket remote starter with a vehicle-specific interface module, installed by a shop.</div>
+  <h2>Connection log</h2>
+  <div class="card small">
+    <div class="muted">The last 100 lines of what happened between the phone, the adapter and the car. If connecting fails, copy this and send it along.</div>
+    <div class="row"><button class="btn" id="bCopyLog">Copy log</button><button class="btn" id="bClearLog">Clear log</button></div>
+    <pre id="connLog" aria-label="Connection log"></pre>
+  </div>
+  <h2>Your data</h2>
+  <div class="card small">
+    <div class="muted">Trips are stored only in this browser, on this phone.</div>
+    <button class="btn bad" id="bWipe">Delete all trips</button>
+  </div>
+  <div class="tiny muted" style="margin:18px 2px">ImprezaLog 2. Read-only diagnostics; only Clear codes writes to the car. Not a substitute for a mechanic.</div>
+</section>
+</main>
+
+<nav><div class="in">
+  <button data-v="drive" class="act"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4.5 17a8.5 8.5 0 1 1 15 0"/><path d="M12 13.5l4-4"/></svg>Drive</button>
+  <button data-v="health"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2-5 4 10 2-5h6"/></svg>Health</button>
+  <button data-v="trips"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5M4 19h16M8 15l3-4 3 2 5-6"/></svg>Trips</button>
+  <button data-v="set"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Settings</button>
+</div></nav>
+
+<div class="modal" id="modal"><div class="sheet" id="sheet"></div></div>
+
+<script>
+'use strict';
+
+/* ================= utilities ================= */
+const $ = s => document.querySelector(s);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const fmt = (v, d = 0) => (v == null || isNaN(v)) ? '–' : Number(v).toFixed(d);
+const cToF = c => c * 9 / 5 + 32;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem('il_' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('il_' + k, JSON.stringify(v)); } catch (e) {} }
+};
+const settings = Object.assign({ dip: 18, floor: 500, voice: 1, price: 3.25, corr: 1, simSpeed: 1, baseline: null }, LS.get('settings', {}));
+const saveSettings = () => LS.set('settings', settings);
+
+/* ---------- connection log (last 100 lines, survives a reload) ---------- */
+const CLOG = { max: 100, lines: LS.get('connlog', []), saveT: 0 };
+function clog(msg) {
+  const d = new Date(), p = (n, w = 2) => String(n).padStart(w, '0');
+  CLOG.lines.push(`${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)} ${msg}`);
+  while (CLOG.lines.length > CLOG.max) CLOG.lines.shift();
+  clearTimeout(CLOG.saveT); CLOG.saveT = setTimeout(() => LS.set('connlog', CLOG.lines), 400);
+  renderLog();
+}
+function renderLog() {
+  const el = document.getElementById('connLog');
+  if (!el || !el.offsetParent) return;          // only paint while Settings is on screen
+  el.textContent = CLOG.lines.join('\n') || 'Nothing yet. Tap Connect adapter on the Drive tab.';
+  el.scrollTop = el.scrollHeight;
+}
+const showResp = r => String(r == null ? '' : r).trim().replace(/[\r\n]+/g, ' | ') || '(empty)';
+const errText = e => (e && e.name && e.name !== 'Error' ? e.name + ': ' : '') + (e && e.message || e);
+const shortUuid = u => { const m = /^0000([0-9a-f]{4})-0000-1000-8000-00805f9b34fb$/.exec(String(u)); return m ? m[1] : String(u); };
+
+/* ---------- trip storage (IndexedDB, in-memory fallback) ---------- */
+const memTrips = {};
+const DB = {
+  db: null,
+  open() {
+    if (this.db) return Promise.resolve(this.db);
+    return new Promise((res, rej) => {
+      try {
+        const r = indexedDB.open('impreza-log', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('trips', { keyPath: 'id' });
+        r.onsuccess = () => { this.db = r.result; res(r.result); };
+        r.onerror = () => rej(r.error);
+      } catch (e) { rej(e); }
+    });
+  },
+  async put(t) {
+    memTrips[t.id] = t;
+    try { const db = await this.open(); await new Promise((res, rej) => { const tx = db.transaction('trips', 'readwrite'); tx.objectStore('trips').put(t); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); } catch (e) {}
+  },
+  async all() {
+    try { const db = await this.open(); const rows = await new Promise((res, rej) => { const q = db.transaction('trips').objectStore('trips').getAll(); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); rows.forEach(r => { if (!memTrips[r.id]) memTrips[r.id] = r; }); } catch (e) {}
+    return Object.values(memTrips).sort((a, b) => b.start - a.start);
+  },
+  async del(id) {
+    delete memTrips[id];
+    try { const db = await this.open(); await new Promise(res => { const tx = db.transaction('trips', 'readwrite'); tx.objectStore('trips').delete(id); tx.oncomplete = res; tx.onerror = res; }); } catch (e) {}
+  }
+};
+
+/* ================= OBD parsing ================= */
+function hexLines(resp) {
+  return String(resp || '').split(/[\r\n>]+/).map(l => l.replace(/\s/g, '').toUpperCase())
+    .filter(l => l && !/SEARCHING|NODATA|^OK$|STOPPED|ERROR|UNABLE|BUSINIT|CANERROR|^\?$/.test(l));
+}
+function toBytes(hex) { const b = []; for (let i = 0; i + 1 < hex.length; i += 2) { const v = parseInt(hex.substr(i, 2), 16); if (!isNaN(v)) b.push(v); } return b; }
+// single-frame mode 01/02 response: returns data bytes after "41 PID"
+function pidBytes(resp, mode, pid) {
+  const key = (0x40 + mode).toString(16).toUpperCase().padStart(2, '0') + pid.toUpperCase();
+  const lines = hexLines(resp);
+  for (const l of lines) if (l.startsWith(key)) return toBytes(l.slice(key.length));
+  for (const l of lines) { const i = l.indexOf(key); if (i >= 0) return toBytes(l.slice(i + key.length)); }
+  return null;
+}
+// reassemble ISO-TP multi-frame (ELM prints "0:..", "1:..") or concatenate single frames
+function payload(resp) {
+  const lines = hexLines(resp);
+  const multi = lines.some(l => /^[0-9A-F]:/.test(l));
+  let hex = '';
+  for (const l of lines) {
+    if (multi) { const m = l.match(/^[0-9A-F]:(.*)$/); if (m) hex += m[1]; else if (l.length > 3) hex += l; }
+    else hex += l;
+  }
+  return toBytes(hex);
+}
+function decodeDTC(a, b) { return 'PCBU'[a >> 6] + ((a >> 4) & 3) + (a & 15).toString(16).toUpperCase() + b.toString(16).toUpperCase().padStart(2, '0'); }
+function parseDTCs(resp, modeResp) {
+  const b = payload(resp), codes = [];
+  for (let i = 0; i < b.length; i++) {
+    if (b[i] !== modeResp) continue;
+    const n = b[i + 1] || 0;
+    if (n > 30) continue;
+    for (let k = 0; k < n; k++) {
+      const x = b[i + 2 + k * 2], y = b[i + 3 + k * 2];
+      if (x == null || y == null) break;
+      if (x || y) { const c = decodeDTC(x, y); if (!codes.includes(c)) codes.push(c); }
+    }
+    i += 1 + n * 2;
+  }
+  return codes;
+}
+const DTC_TEXT = {
+  P0011:'Intake cam timing over-advanced (bank 1)',P0014:'Exhaust cam timing over-advanced (bank 1)',P0021:'Intake cam timing over-advanced (bank 2)',P0024:'Exhaust cam timing over-advanced (bank 2)',
+  P0101:'Mass air flow sensor range/performance',P0102:'MAF sensor low input',P0103:'MAF sensor high input',P0113:'Intake air temp sensor high',P0117:'Coolant temp sensor low',P0118:'Coolant temp sensor high',
+  P0122:'Throttle position sensor low',P0128:'Coolant below thermostat temperature (thermostat?)',P0130:'O2/AF sensor circuit (B1S1)',P0131:'O2/AF sensor low (B1S1)',P0133:'O2/AF sensor slow response (B1S1)',
+  P0137:'O2 sensor low voltage (B1S2)',P0138:'O2 sensor high voltage (B1S2)',P0139:'O2 sensor slow response (B1S2)',P0171:'System too lean (bank 1): vacuum leak, MAF, fuel delivery',P0172:'System too rich (bank 1)',
+  P0174:'System too lean (bank 2)',P0175:'System too rich (bank 2)',P0300:'Random/multiple cylinder misfire',P0301:'Cylinder 1 misfire',P0302:'Cylinder 2 misfire',P0303:'Cylinder 3 misfire',P0304:'Cylinder 4 misfire',
+  P0327:'Knock sensor low',P0335:'Crankshaft position sensor circuit',P0340:'Camshaft position sensor circuit',P0420:'Catalyst efficiency below threshold',P0441:'EVAP purge flow incorrect',P0442:'EVAP small leak',
+  P0451:'EVAP pressure sensor range',P0455:'EVAP large leak (check gas cap)',P0456:'EVAP very small leak (check gas cap)',P0457:'EVAP leak, fuel cap loose/off',P0458:'EVAP purge valve circuit low',P0459:'EVAP purge valve circuit high',
+  P0500:'Vehicle speed sensor',P0505:'Idle air control system',P0506:'Idle RPM lower than expected',P0507:'Idle RPM higher than expected',P0560:'System voltage',P0562:'System voltage low',P0563:'System voltage high',
+  P0600:'ECM communication link',P0601:'ECM memory checksum',P0700:'Transmission control system (read TCM codes)',P0741:'Torque converter clutch performance',P0743:'Torque converter clutch circuit',
+  P2096:'Post-catalyst fuel trim too lean',P2097:'Post-catalyst fuel trim too rich',P2101:'Throttle actuator control motor range',P2135:'Throttle position sensors disagree',P2195:'O2/AF sensor stuck lean',P2196:'O2/AF sensor stuck rich'
+};
+const PIDS = {
+  '0C': { k: 'rpm', n: 2, f: b => (b[0] * 256 + b[1]) / 4 },
+  '0D': { k: 'spd', n: 1, f: b => b[0] * 0.621371 },
+  '04': { k: 'load', n: 1, f: b => b[0] * 100 / 255 },
+  '11': { k: 'thr', n: 1, f: b => b[0] * 100 / 255 },
+  '10': { k: 'maf', n: 2, f: b => (b[0] * 256 + b[1]) / 100 },
+  '06': { k: 'stft', n: 1, f: b => (b[0] - 128) * 100 / 128 },
+  '07': { k: 'ltft', n: 1, f: b => (b[0] - 128) * 100 / 128 },
+  '0E': { k: 'tim', n: 1, f: b => b[0] / 2 - 64 },
+  '0B': { k: 'map', n: 1, f: b => b[0] },
+  '42': { k: 'volt', n: 2, f: b => (b[0] * 256 + b[1]) / 1000 },
+  '05': { k: 'ect', n: 1, f: b => b[0] - 40 },
+  '0F': { k: 'iat', n: 1, f: b => b[0] - 40 },
+  '2F': { k: 'fuel', n: 1, f: b => b[0] * 100 / 255 }
+};
+const FAST = ['0C', '0D', '04', '11', '10'], MED = ['06', '07', '0E', '0B', '42'], SLOW = ['05', '0F', '2F'];
+const FIELDS = ['rpm', 'spd', 'load', 'thr', 'maf', 'stft', 'ltft', 'tim', 'map', 'volt', 'ect', 'iat', 'fuel'];
+
+/* ================= transports ================= */
+class BleLink {
+  constructor() { this.buf = ''; this.pending = null; this.chain = Promise.resolve(); this.enc = new TextEncoder(); this.dec = new TextDecoder(); }
+  async connect() {
+    this.dev = await navigator.bluetooth.requestDevice({
+      acceptAllDevices: true,
+      // every common BLE-serial service used by ELM327 BLE adapters (Veepeak, Vgate, OBDLink, generic clones, Nordic UART)
+      optionalServices: [0xfff0, 0xffe0, 0x18f0, 0xae30, 0xffe5, 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', '6e400001-b5a3-f393-e0a9-e50e24dcca9e']
+    });
+    this.name = this.dev.name || 'Adapter';
+    clog(`BLE: picked device "${this.dev.name || '(no name)'}" id ${this.dev.id}`);
+    this.dev.addEventListener('gattserverdisconnected', () => { clog('BLE: adapter disconnected'); if (this.pending) { this.pending.rej(new Error('DISCONNECTED')); this.pending = null; } this.ondisconnect && this.ondisconnect(); });
+    await this.attach();
+  }
+  async attach() {
+    clog('BLE: opening GATT connection…');
+    const srv = await this.dev.gatt.connect();
+    const services = await srv.getPrimaryServices();
+    clog(`BLE: ${services.length} service(s) found: ${services.map(s => shortUuid(s.uuid)).join(', ') || 'none'}`);
+    this.w = this.n = null;
+    for (const s of services) {
+      let chars; try { chars = await s.getCharacteristics(); } catch (e) { clog(`BLE: service ${shortUuid(s.uuid)}: can't list characteristics (${errText(e)})`); continue; }
+      clog(`BLE: service ${shortUuid(s.uuid)}: ` + chars.map(c => shortUuid(c.uuid) + '[' + ['read', 'write', 'writeWithoutResponse', 'notify', 'indicate'].filter(k => c.properties[k]).join(',') + ']').join(' '));
+      if (this.w) continue;                      // already picked; keep listing the rest for the log
+      let w = null, n = null;
+      for (const c of chars) {
+        if (!w && (c.properties.write || c.properties.writeWithoutResponse)) w = c;
+        if (!n && (c.properties.notify || c.properties.indicate)) n = c;
+      }
+      if (w && n) { this.w = w; this.n = n; clog(`BLE: using service ${shortUuid(s.uuid)}, write ${shortUuid(w.uuid)}, notify ${shortUuid(n.uuid)}`); }
+    }
+    if (!this.w) { clog('BLE: no service has both a write and a notify characteristic'); throw new Error('This device has no serial (write + notify) channel. Is it an OBD adapter?'); }
+    await this.n.startNotifications();
+    this.n.addEventListener('characteristicvaluechanged', e => this.onData(e.target.value));
+    clog('BLE: notifications on, serial channel ready');
+  }
+  async reconnect() { await this.attach(); }
+  onData(dv) {
+    this.buf += this.dec.decode(dv);
+    const i = this.buf.indexOf('>');
+    if (i >= 0 && this.pending) { const txt = this.buf.slice(0, i); this.buf = this.buf.slice(i + 1); clearTimeout(this.pending.to); this.pending.res(txt); this.pending = null; }
+  }
+  send(cmd, timeout = 2000) {
+    const run = async () => {
+      this.buf = '';
+      const p = new Promise((res, rej) => { this.pending = { res, rej, to: setTimeout(() => { this.pending = null; rej(new Error('TIMEOUT')); }, timeout) }; });
+      const data = this.enc.encode(cmd + '\r');
+      for (let i = 0; i < data.length; i += 20) {
+        const chunk = data.slice(i, i + 20);
+        try {
+          if (this.w.properties.writeWithoutResponse && this.w.writeValueWithoutResponse) await this.w.writeValueWithoutResponse(chunk);
+          else if (this.w.writeValueWithResponse) await this.w.writeValueWithResponse(chunk);
+          else await this.w.writeValue(chunk);
+        } catch (e) { clearTimeout(this.pending && this.pending.to); this.pending = null; throw e; }
+      }
+      return p;
+    };
+    const r = this.chain.then(run, run); this.chain = r.catch(() => {}); return r;
+  }
+  close() { try { this.closing = true; this.dev && this.dev.gatt.disconnect(); } catch (e) {} }
+}
+
+/* Simulated 2018 Impreza (FB20 + CVT) incl. the "stumble at stop" behavior */
+class SimLink {
+  constructor() {
+    this.name = 'Simulator';
+    this.last = performance.now(); this.phase = 'warm'; this.pt = 0; this.cycle = 0; this.target = 0; this.cruiseFor = 20;
+    this.spd = 0; this.rpm = 760; this.ect = 74; this.iat = 14; this.fuel = 64; this.ltft = 3; this.stft = 0; this.load = 24; this.thr = 1; this.maf = 2.6; this.volt = 14.1; this.tim = 10; this.map = 32;
+    this.codes = ['P0507']; this.cleared = false; this.stumble = false;
+  }
+  step() {
+    const now = performance.now(); let dt = Math.min(1, (now - this.last) / 1000) * (settings.simSpeed || 1); this.last = now; this.pt += dt;
+    const rnd = (a) => (Math.random() * 2 - 1) * a;
+    switch (this.phase) {
+      case 'warm': if (this.pt > 8) this.go('accel'); break;
+      case 'accel': this.spd += (this.target > 50 ? 3.2 : 4.2) * dt; if (this.spd >= this.target) { this.spd = this.target; this.go('cruise'); } break;
+      case 'cruise': this.spd += ((this.target - this.spd) * 0.4 + rnd(1.5)) * dt; if (this.pt > this.cruiseFor) this.go('brake'); break;
+      case 'brake': this.spd -= (this.spd > 25 ? 5.5 : 3.8) * dt; if (this.spd <= 0) { this.spd = 0; this.go('stop'); } break;
+      case 'stop': if (this.pt > 11) this.go('accel'); break;
+    }
+    this.ect += (91 - this.ect) * 0.006 * dt; this.iat += (24 - this.iat) * 0.01 * dt; this.fuel = Math.max(3, this.fuel - 0.002 * dt);
+    const ac = true, idleBase = 720 + (this.ect < 60 ? (60 - this.ect) * 6 : 0);
+    let rpm, load, thr, volt = 14.1 + rnd(0.05), stftT = rnd(2.5), tim;
+    if (this.spd < 0.3) {
+      rpm = idleBase + rnd(12); load = 23 + (ac ? 9 : 0) + rnd(1.5); thr = 1.2; tim = 11 + rnd(1);
+      if (this.phase === 'stop' && this.stumble && this.pt > 0.4 && this.pt < 2.3) {
+        const k = Math.sin(Math.PI * (this.pt - 0.4) / 1.9);
+        rpm = idleBase - (idleBase - 415) * k + rnd(15); load += 16 * k; volt -= 0.7 * k; stftT += 9 * k; tim = 11 - 9 * k;
+      }
+    } else {
+      const accel = this.phase === 'accel', braking = this.phase === 'brake';
+      thr = accel ? 30 + rnd(6) : braking ? 0 : 13 + rnd(2);
+      load = accel ? 62 + rnd(8) : braking ? 13 + rnd(2) : 29 + rnd(3) + (this.spd > 60 ? 9 : 0);
+      rpm = 1050 + this.spd * 21 + (accel ? 650 : 0) + rnd(25); tim = accel ? 18 + rnd(2) : braking ? 5 : 31 + rnd(2);
+    }
+    this.rpm += (rpm - this.rpm) * Math.min(1, dt * 6); this.load = load; this.thr = thr; this.volt = volt; this.tim = tim;
+    this.stft += (stftT - this.stft) * Math.min(1, dt * 3); this.maf = this.rpm * this.load * 0.00016; this.map = 24 + this.load * 0.7;
+  }
+  go(p) {
+    this.phase = p; this.pt = 0;
+    if (p === 'accel') { this.cycle++; this.target = this.cycle % 4 === 0 ? 68 : 25 + Math.round(Math.random() * 20); this.cruiseFor = this.target > 50 ? 35 : 12 + Math.random() * 15; }
+    if (p === 'stop') this.stumble = Math.random() < 0.6;
+  }
+  hx(v, n = 1) { v = Math.max(0, Math.min(n === 1 ? 255 : 65535, Math.round(v))); return n === 1 ? v.toString(16).padStart(2, '0').toUpperCase() : (v >> 8).toString(16).padStart(2, '0').toUpperCase() + ' ' + (v & 255).toString(16).padStart(2, '0').toUpperCase(); }
+  async send(cmd) {
+    await sleep(14); this.step();
+    const c = cmd.replace(/\s/g, '').toUpperCase(), h = this.hx.bind(this);
+    if (c === 'ATZ' || c === 'ATI') return 'ELM327 v1.4b';
+    if (c === 'ATDP') return 'ISO 15765-4 (CAN 11/500)';
+    if (c === 'ATRV') return this.volt.toFixed(1) + 'V';
+    if (c.startsWith('AT')) return 'OK';
+    if (c.startsWith('ST')) return '?';
+    const map = {
+      '0100': '41 00 BE 3F A8 13', '0120': '41 20 90 15 B0 15', '0140': '41 40 7A 1C 80 00',
+      '010C': '41 0C ' + h(this.rpm * 4, 2), '010D': '41 0D ' + h(this.spd / 0.621371), '0104': '41 04 ' + h(this.load * 2.55), '0111': '41 11 ' + h(this.thr * 2.55),
+      '0110': '41 10 ' + h(this.maf * 100, 2), '0106': '41 06 ' + h(this.stft * 1.28 + 128), '0107': '41 07 ' + h(this.ltft * 1.28 + 128), '010E': '41 0E ' + h((this.tim + 64) * 2),
+      '010B': '41 0B ' + h(this.map), '0142': '41 42 ' + h(this.volt * 1000, 2), '0105': '41 05 ' + h(this.ect + 40), '010F': '41 0F ' + h(this.iat + 40), '012F': '41 2F ' + h(this.fuel * 2.55)
+    };
+    if (map[c]) return map[c];
+    if (c === '0101') { const a = (this.codes.length ? 0x80 : 0) | this.codes.length; return '41 01 ' + h(a) + ' 07 E5 ' + (this.cleared ? 'E5' : '04'); }
+    if (c === '03') { if (!this.codes.length) return '43 00'; return '43 ' + h(this.codes.length) + ' ' + this.codes.map(x => h(('PCBU'.indexOf(x[0]) << 6) | (parseInt(x[1], 16) << 4) | parseInt(x[2], 16)) + ' ' + h(parseInt(x.slice(3), 16))).join(' '); }
+    if (c === '07' || c === '0A') return (c === '07' ? '47' : '4A') + ' 00';
+    if (c === '04') { this.codes = []; this.cleared = true; return '44'; }
+    if (c === '0902') { const vin = 'SIMULATOR0IMPREZA'; const b = [0x49, 0x02, 0x01, ...[...vin].map(ch => ch.charCodeAt(0))].map(x => h(x)); return '014\r0: ' + b.slice(0, 6).join(' ') + '\r1: ' + b.slice(6, 13).join(' ') + '\r2: ' + b.slice(13, 20).join(' '); }
+    return 'NO DATA';
+  }
+  close() {}
+}
+
+/* ================= app state ================= */
+const App = { link: null, running: false, live: {}, ring: [], trip: null, skip: {}, supported: null, lastMil: null, audio: null, wake: null, pendingEv: [], lastSaved: 0 };
+const D = { stopAt: null, moving: false, idleWin: [], trimT: 0, voltT: 0, last: {}, prevRpm: 0, lastT: 0, spd1s: [] };
+
+// quiet = don't log a successful exchange (used by the polling loop after the first answer per PID); errors always log
+async function cmd(c, timeout, quiet) {
+  if (!App.link) throw new Error('NOT_CONNECTED');
+  try { const r = await App.link.send(c, timeout); if (!quiet) clog(`> ${c}   < ${showResp(r)}`); return r; }
+  catch (e) { clog(`> ${c}   ! ${errText(e)}`); throw e; }
+}
+
+const CAR_SILENT = 'The adapter is connected but the car isn’t answering. Make sure the ignition is ON.';
+async function initElm() {
+  setConn('Initializing…');
+  clog('ELM: starting adapter setup');
+  let heard = false, r = '';
+  try { await cmd('ATZ', 4000); heard = true; } catch (e) {}
+  await sleep(300);
+  for (const c of ['ATE0', 'ATL0', 'ATS0', 'ATH0', 'ATSP6', 'ATAT2']) { try { await cmd(c, 1500); heard = true; } catch (e) {} }
+  try { r = await cmd('0100', 6000); heard = true; } catch (e) {}
+  if (!pidBytes(r, 1, '00')) {            // not CAN 11/500? let the adapter search
+    try { await cmd('ATSP0', 1500); r = await cmd('0100', 9000); heard = true; } catch (e) {}
+  }
+  const b = pidBytes(r, 1, '00');
+  if (!b) {
+    if (!heard) { clog('ELM: the adapter never answered any command'); throw new Error('The adapter isn’t answering. Unplug it, plug it back in, and try again.'); }
+    clog('ELM: no answer from the car to 0100 (last reply: ' + showResp(r) + ')');
+    throw new Error(CAR_SILENT);          // NO DATA / UNABLE TO CONNECT / CAN ERROR / silence
+  }
+  // supported PID bitmap
+  const sup = new Set(); let base = 0, bytes = b;
+  for (let round = 0; round < 3 && bytes && bytes.length >= 4; round++) {
+    for (let i = 0; i < 32; i++) if (bytes[i >> 3] & (0x80 >> (i & 7))) sup.add((base + i + 1).toString(16).toUpperCase().padStart(2, '0'));
+    if (!sup.has((base + 32).toString(16).toUpperCase().padStart(2, '0'))) break;
+    base += 32; try { bytes = pidBytes(await cmd('01' + base.toString(16).toUpperCase().padStart(2, '0'), 2000), 1, base.toString(16).toUpperCase().padStart(2, '0')); } catch (e) { bytes = null; }
+  }
+  App.supported = sup;
+  clog(`ELM: car is answering. ${sup.size} supported PIDs: ${[...sup].join(' ')}`);
+  try { await cmd('ATDP', 1500); await cmd('ATRV', 1500); } catch (e) {}   // protocol and battery voltage, for the log
+}
+
+/* ================= connect / start ================= */
+function setConn(t, cls) { const el = $('#conn'); el.textContent = t; el.className = 'pill ' + (cls || ''); }
+function unlockAudio() { try { App.audio = App.audio || new (window.AudioContext || window.webkitAudioContext)(); App.audio.resume(); } catch (e) {} }
+async function keepAwake() { try { if ('wakeLock' in navigator) App.wake = await navigator.wakeLock.request('screen'); } catch (e) {} }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && App.running) keepAwake(); });
+
+function btUnavailable(extra) {
+  const el = $('#btHelp'); el.style.display = 'block';
+  el.innerHTML = '<div class="tip" style="border-color:var(--gold)"><b>Bluetooth isn’t available here.</b> ' + (extra ? esc(extra) + ' ' : '') +
+    'Inside the Claude app this page runs in a protected frame that can’t use Bluetooth. To connect to the car, open ImprezaLog in <b>Chrome on Android</b>, or in the free <b>Bluefy</b> browser on iPhone (Safari doesn’t support Bluetooth for web pages). The simulator works anywhere.</div>';
+}
+
+function connectProblem(msg) {   // stays on screen (a toast is gone in a few seconds)
+  const el = $('#btHelp'); el.style.display = msg ? 'block' : 'none';
+  el.innerHTML = msg ? '<div class="tip warn"><b>' + esc(msg) + '</b> Then tap Connect adapter again. If it keeps failing, open Settings → Connection log and tap Copy log.</div>' : '';
+}
+let connecting = false;
+$('#bConnect').onclick = async () => {
+  unlockAudio();
+  if (!navigator.bluetooth) { clog('Connect tapped, but this browser has no Web Bluetooth'); return btUnavailable(); }
+  if (connecting) return;
+  connecting = true;
+  try {
+    connectProblem('');
+    // adapter still linked from a failed try (e.g. ignition was off)? reuse it instead of asking again
+    let link = (App.link instanceof BleLink && !App.running && App.link.dev && App.link.dev.gatt.connected) ? App.link : null;
+    if (link) clog('Connect tapped: adapter still linked, retrying the car');
+    else {
+      if (App.link instanceof BleLink && !App.running) { App.link.close(); App.link = null; }
+      clog('Connect tapped: asking for a Bluetooth device');
+      link = new BleLink();
+      try { setConn('Pick your adapter…'); await link.connect(); }
+      catch (e) {
+        setConn('Not connected');
+        clog('BLE: connect failed: ' + errText(e));
+        try { link.closing = true; link.dev && link.dev.gatt.disconnect(); } catch (x) {}
+        if (e.name === 'NotFoundError') return; // user cancelled
+        if (e.name === 'SecurityError' || /permission|policy|disallowed|not allowed/i.test(e.message)) return btUnavailable();
+        connectProblem('Couldn’t connect: ' + e.message + '.');
+        return toast('Couldn’t connect: ' + e.message);
+      }
+      link.ondisconnect = () => onDisconnect(link);
+      App.link = link;
+    }
+    try { await initElm(); } catch (e) { toast(e.message); connectProblem(e.message); setConn('Adapter connected, car not responding'); return; }
+    start(link.name, 'on');
+  } finally { connecting = false; }
+};
+$('#bSim').onclick = async () => {
+  unlockAudio();
+  connectProblem('');
+  if (App.link instanceof BleLink) App.link.close();
+  clog('Simulator started');
+  App.link = new SimLink();
+  await initElm();
+  start('Simulator', 'sim');
+  toast('Simulator running: it drives around town and the engine “stumbles” at about 6 of 10 stops.');
+};
+
+function start(name, cls) {
+  setConn(name, cls);
+  App.running = true; App.skip = {}; App.seen = {}; App.ring = []; App.lastMil = null;
+  clog('Live data started (' + name + '). From here the log shows the first answer for each PID, then only problems.');
+  Object.assign(D, { stopAt: null, moving: false, idleWin: [], trimT: 0, voltT: 0, last: {}, prevRpm: 0, lastT: 0, spd1s: [] });
+  $('#connectCard').style.display = 'none'; $('#liveWrap').style.display = 'block';
+  $('#healthNote').textContent = 'Connected to ' + name + '.';
+  keepAwake(); sweepGauge(); setTachMarks();
+  pollLoop();
+}
+
+async function onDisconnect(link) {
+  if (link.closing || App.link !== link) return;
+  App.running = false; setConn('Reconnecting…');
+  speak('Adapter disconnected');
+  for (let i = 0; i < 12; i++) {
+    await sleep(5000);
+    clog(`Reconnect attempt ${i + 1} of 12`);
+    try { await link.reconnect(); await initElm(); App.running = true; setConn(link.name, 'on'); pollLoop(); toast('Reconnected'); return; } catch (e) { clog('Reconnect failed: ' + errText(e)); }
+  }
+  clog('Gave up reconnecting; trip saved');
+  await endTrip(); stopUi(); setConn('Disconnected');
+}
+
+$('#bStop').onclick = async () => { App.running = false; await sleep(250); await endTrip(); if (App.link) App.link.close(); App.link = null; stopUi(); setConn('Not connected'); go('trips'); };
+function stopUi() { App.live = {}; ['tSpd'].forEach(id => { const el = document.getElementById(id); if (el) el.textContent = '–'; }); const r = document.getElementById('tRpm'); if (r) r.textContent = '– rpm'; $('#connectCard').style.display = 'block'; $('#liveWrap').style.display = 'none'; document.body.classList.remove('driving'); try { App.wake && App.wake.release(); } catch (e) {} }
+
+/* ================= polling loop ================= */
+async function pollLoop() {
+  let cyc = 0; const gen = App.gen = (App.gen || 0) + 1;
+  while (App.running && gen === App.gen) {
+    const list = [...FAST]; if (cyc % 3 === 0) list.push(...MED); if (cyc % 15 === 0) list.push(...SLOW);
+    for (const p of list) {
+      if (!App.running || gen !== App.gen) return;
+      if (App.supported && App.supported.size && !App.supported.has(p)) continue;
+      if ((App.skip[p] || 0) >= 4) continue;
+      try {
+        const seen = App.seen || (App.seen = {}), first = !seen[p];
+        const r = await cmd('01' + p, 1500, !first), b = pidBytes(r, 1, p), def = PIDS[p];
+        seen[p] = 1;
+        if (b && b.length >= def.n) { App.live[def.k] = def.f(b); App.skip[p] = 0; }
+        else {
+          App.skip[p] = (App.skip[p] || 0) + 1;
+          if (!first) clog(`> 01${p}   < ${showResp(r)}   (unusable answer)`);
+          if (App.skip[p] >= 4) clog(`PID ${p} (${def.k}) gave 4 bad answers in a row; skipping it for this drive`);
+        }
+      } catch (e) { if (e.message === 'DISCONNECTED') return; App.skip[p] = (App.skip[p] || 0) + 0.5; }
+    }
+    if (cyc % 150 === 75) checkMil();
+    onSample();
+    cyc++;
+    await sleep(App.link instanceof SimLink ? 110 : 20);
+  }
+}
+async function checkMil() {
+  try {
+    const b = pidBytes(await cmd('0101', 2000), 1, '01'); if (!b) return;
+    const mil = !!(b[0] & 0x80), n = b[0] & 0x7f;
+    if (App.lastMil && (n > App.lastMil.n || (mil && !App.lastMil.mil))) fire('dtc', 'high', 'New trouble code stored' + (mil ? ' — check engine light ON' : ''), { codes: n });
+    App.lastMil = { mil, n };
+  } catch (e) {}
+}
+
+/* ================= samples, trip, detectors ================= */
+function onSample() {
+  const now = Date.now(), s = { t: now }; FIELDS.forEach(k => { if (App.live[k] != null) s[k] = +App.live[k].toFixed(k === 'volt' ? 2 : 1); });
+  const dt = D.lastT ? Math.min(2, (now - D.lastT) / 1000) : 0; D.lastT = now;
+  App.ring.push(s); while (App.ring.length && now - App.ring[0].t > 120000) App.ring.shift();
+  // trip
+  if (!App.trip && (s.rpm || 0) > 300) newTrip();
+  const T = App.trip;
+  if (T) {
+    const st = T.stats, spd = s.spd || 0, maf = s.maf || 0;
+    st.dur += dt; st.mi += spd * dt / 3600;
+    const g = maf / 14.7 * dt; st.fuelG += g;
+    if (spd < 1 && (s.rpm || 0) > 300) { st.idle += dt; st.idleG += g; }
+    if ((s.load || 0) > 70) st.hiLoadG += g;
+    if (spd > 72) { st.fastS += dt; st.fastMi += spd * dt / 3600; st.fastG += g; }
+    else if (spd > 55) { st.hwyS += dt; st.hwyMi += spd * dt / 3600; st.hwyG += g; }
+    st.maxRpm = Math.max(st.maxRpm, s.rpm || 0); st.maxSpd = Math.max(st.maxSpd, spd);
+    if ((s.ect || 0) > 0) st.maxEct = Math.max(st.maxEct, s.ect);
+    // hard accel / brake from speed change over ~1s
+    D.spd1s.push([now, spd]); while (D.spd1s.length && now - D.spd1s[0][0] > 1000) D.spd1s.shift();
+    if (D.spd1s.length > 2 && now - D.spd1s[0][0] > 700) {
+      const dv = (spd - D.spd1s[0][1]) / ((now - D.spd1s[0][0]) / 1000);
+      if (dv > 7 && now - (D.last.acc || 0) > 4000) { st.hardAcc++; D.last.acc = now; }
+      if (dv < -9 && now - (D.last.brk || 0) > 4000) { st.hardBrk++; D.last.brk = now; }
+    }
+    if (s.rpm != null && s.spd != null && (!T.samples.length || now - T.samples[T.samples.length - 1].t >= 500)) T.samples.push(s);
+    if (s.rpm != null && s.rpm < 50) { st.offFor = (st.offFor || 0) + dt; if (st.offFor > 120) { endTrip(); } } else st.offFor = 0;
+  }
+  detect(s, dt, now);
+  // fill post-event windows
+  for (let i = App.pendingEv.length - 1; i >= 0; i--) {
+    const ev = App.pendingEv[i];
+    if (now <= ev.postUntil) { ev.post.push(s); if (s.rpm != null && s.rpm < ev.detail.minRpm) ev.detail.minRpm = Math.round(s.rpm); }
+    else App.pendingEv.splice(i, 1);
+  }
+  if (T && now - App.lastSaved > 15000) { App.lastSaved = now; DB.put(T); }
+  render(s);
+}
+
+function newTrip() { App.trip = { id: 'T' + Date.now(), start: Date.now(), end: null, source: App.link && App.link.name, samples: [], events: [], stats: { dur: 0, mi: 0, fuelG: 0, idle: 0, idleG: 0, hiLoadG: 0, fastS: 0, fastMi: 0, fastG: 0, hwyS: 0, hwyMi: 0, hwyG: 0, maxRpm: 0, maxSpd: 0, maxEct: 0, hardAcc: 0, hardBrk: 0 } }; }
+async function endTrip() {
+  const T = App.trip; if (!T) return; App.trip = null; App.pendingEv = [];
+  T.end = Date.now();
+  if (T.stats.dur < 20) return;      // ignore blips
+  await DB.put(T);
+}
+
+const COOLDOWN = { dip: 15000, stall: 10000, rough: 120000, trim: 600000, volt: 600000, heat: 600000, dtc: 60000, mark: 2000 };
+const SAY = { dip: 'Idle dip recorded', stall: 'Stall recorded', rough: 'Rough idle recorded', trim: 'Fuel trim warning', volt: 'Charging voltage warning', heat: 'Engine temperature high', dtc: 'New trouble code', mark: 'Marked' };
+function fire(type, sev, msg, detail = {}) {
+  const now = Date.now();
+  if (now - (D.last['ev_' + type] || 0) < COOLDOWN[type]) return;
+  D.last['ev_' + type] = now;
+  if (!App.trip) newTrip();
+  const snap = App.ring.length ? App.ring[App.ring.length - 1] : {};
+  const ev = { id: 'E' + now, type, sev, t: now, msg, detail: Object.assign({ minRpm: Math.round(snap.rpm || 0), baseline: Math.round(settings.baseline || 0) }, snapOf(snap), detail),
+    pre: App.ring.filter(x => now - x.t <= 60000), post: [], postUntil: now + 30000 };
+  App.trip.events.push(ev); App.pendingEv.push(ev);
+  beep(sev === 'high' ? 2 : 1); speak(SAY[type]);
+  toast(msg); flashAlarm(sev);
+  renderRecent();
+}
+function snapOf(s) { const o = {}; ['load', 'thr', 'volt', 'stft', 'ltft', 'tim', 'maf', 'map', 'ect', 'spd'].forEach(k => { if (s[k] != null) o[k] = s[k]; }); return o; }
+
+function detect(s, dt, now) {
+  if (s.rpm == null) return;
+  const spd = s.spd || 0, warm = (s.ect || 0) >= 70, base = settings.baseline || 720;
+  const thresh = Math.max(settings.floor, base * (1 - settings.dip / 100));
+  if (spd > 3) { D.moving = true; D.stopAt = null; D.idleWin = []; }
+  else if (spd < 1 && D.moving) { D.moving = false; D.stopAt = now; }
+  const stopped = spd < 1 && s.rpm > 50;
+  const sinceStop = D.stopAt ? (now - D.stopAt) / 1000 : null;
+  // 1) idle dip / near stall
+  if (stopped && s.rpm < thresh && s.rpm > 50) {
+    fire('dip', 'high', `Idle dip to ${Math.round(s.rpm)} rpm` + (sinceStop != null ? ` ${sinceStop.toFixed(1)} s after stopping` : ' while stopped'), { sinceStop: sinceStop == null ? null : +sinceStop.toFixed(1), threshold: Math.round(thresh) });
+  }
+  // learn warm idle (only clean idle, a few seconds after stopping)
+  if (stopped && warm && (sinceStop == null || sinceStop > 4) && s.rpm > thresh && s.rpm < 1100 && (s.thr || 0) < 8) {
+    settings.baseline = settings.baseline ? settings.baseline * 0.995 + s.rpm * 0.005 : s.rpm;
+    if (now - (D.last.saveBase || 0) > 20000) { D.last.saveBase = now; saveSettings(); }
+  }
+  // 2) stall
+  if (D.prevRpm > 300 && s.rpm < 50) fire('stall', 'high', 'Engine stalled', { prevRpm: Math.round(D.prevRpm) });
+  D.prevRpm = s.rpm;
+  // 3) rough idle
+  if (stopped && warm && sinceStop != null && sinceStop > 3) {
+    D.idleWin.push(s.rpm); if (D.idleWin.length > 25) D.idleWin.shift();
+    if (D.idleWin.length >= 20) { const m = D.idleWin.reduce((a, b) => a + b) / D.idleWin.length, sd = Math.sqrt(D.idleWin.reduce((a, b) => a + (b - m) ** 2, 0) / D.idleWin.length); if (sd > 45) fire('rough', 'med', `Rough idle: RPM swinging ±${Math.round(sd)}`, { rpmStdDev: Math.round(sd) }); }
+  }
+  // 4) fuel trims
+  if (s.stft != null && s.ltft != null) {
+    const tot = s.stft + s.ltft;
+    D.trimT = Math.abs(tot) > 10 ? D.trimT + dt : 0;
+    if (D.trimT > 30) fire('trim', 'med', `Fuel trims ${tot > 0 ? 'lean' : 'rich'}: ${tot > 0 ? '+' : ''}${tot.toFixed(0)}% ${stopped ? 'at idle' : 'while driving'}`, { totalTrim: +tot.toFixed(1), atIdle: stopped });
+  }
+  // 5) charging voltage
+  if (s.volt != null && s.rpm > 500) { D.voltT = (s.volt < 12.9 || s.volt > 15.1) ? D.voltT + dt : 0; if (D.voltT > 10) fire('volt', 'med', `Charging voltage ${s.volt.toFixed(1)} V`, {}); }
+  // 6) overheating
+  if (s.ect != null && s.ect > 108) fire('heat', 'high', `Coolant ${Math.round(cToF(s.ect))}°F — overheating`, {});
+}
+
+/* ================= alerts ================= */
+let toastT;
+function toast(m) { const el = $('#toast'); el.textContent = m; el.style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(() => el.style.display = 'none', 4500); }
+function speak(t) { if (!settings.voice) return; try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.rate = 1.05; speechSynthesis.speak(u); } catch (e) {} }
+function beep(n = 1) {
+  try { const a = App.audio; if (!a) return; for (let i = 0; i < n; i++) { const o = a.createOscillator(), g = a.createGain(); o.frequency.value = 880; o.connect(g); g.connect(a.destination); const t0 = a.currentTime + i * 0.22; g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.25, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.18); o.start(t0); o.stop(t0 + 0.2); } } catch (e) {}
+}
+$('#bMark').onclick = () => { unlockAudio(); D.last.ev_mark = 0; fire('mark', 'low', 'Marked — saving the last 60 s and next 30 s', {}); };
+
+/* ================= tachometer ================= */
+const TACH = { cx: 160, cy: 152, r: 122, max: 8000, red: 6500, disp: 0, sweepAt: 0 };
+const tAng = v => (135 + 270 * Math.max(0, Math.min(TACH.max, v)) / TACH.max) * Math.PI / 180;
+const tPt = (r, a) => [TACH.cx + r * Math.cos(a), TACH.cy + r * Math.sin(a)];
+function tArc(r, v1, v2) {
+  const a1 = tAng(v1), a2 = tAng(Math.max(v1 + 1, v2)), p1 = tPt(r, a1), p2 = tPt(r, a2);
+  return `M${p1[0].toFixed(1)} ${p1[1].toFixed(1)}A${r} ${r} 0 ${a2 - a1 > Math.PI ? 1 : 0} 1 ${p2[0].toFixed(1)} ${p2[1].toFixed(1)}`;
+}
+function buildTach() {
+  const { r } = TACH; let s = `<defs><filter id="gl" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="3.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  <linearGradient id="pg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#7FC8FF"/><stop offset="1" stop-color="#F2EBDD"/></linearGradient></defs>`;
+  s += `<path d="${tArc(r, 0, TACH.max)}" fill="none" stroke="rgba(242,235,221,.09)" stroke-width="10" stroke-linecap="round"/>`;
+  s += `<path d="${tArc(r, TACH.red, TACH.max)}" fill="none" stroke="#FF4B2B" stroke-width="10" stroke-linecap="butt" opacity=".85"/>`;
+  s += `<path id="tIdle" d="" fill="none" stroke="#D9A441" stroke-width="4" stroke-linecap="round" filter="url(#gl)" opacity="0"/>`;
+  s += `<path id="tProg" d="" fill="none" stroke="url(#pg)" stroke-width="10" stroke-linecap="round" filter="url(#gl)"/>`;
+  for (let v = 0; v <= TACH.max; v += 250) {
+    const major = v % 1000 === 0, mid = v % 500 === 0, a = tAng(v), len = major ? 15 : mid ? 9 : 5;
+    const p1 = tPt(r - 12, a), p2 = tPt(r - 12 - len, a);
+    s += `<line class="t-tick" x1="${p1[0].toFixed(1)}" y1="${p1[1].toFixed(1)}" x2="${p2[0].toFixed(1)}" y2="${p2[1].toFixed(1)}" stroke-width="${major ? 2.4 : 1.3}" opacity="${major ? .95 : .5}" ${v >= TACH.red ? 'style="stroke:#FF4B2B"' : ''}/>`;
+    if (major) { const p = tPt(r - 42, a); s += `<text class="t-num" x="${p[0].toFixed(1)}" y="${(p[1] + 6).toFixed(1)}" text-anchor="middle" font-size="17" font-weight="600" ${v >= 7000 ? 'style="fill:#FF4B2B"' : ''}>${v / 1000}</text>`; }
+  }
+  s += `<line id="tThr" stroke="#FF4B2B" stroke-width="3.5" stroke-linecap="round" opacity="0"/>`;
+  s += `<line id="tTip" stroke="#FF4B2B" stroke-width="4" stroke-linecap="round" filter="url(#gl)"/>`;
+  s += `<text class="t-num" id="tSpd" x="160" y="168" text-anchor="middle" font-size="88" font-weight="700" letter-spacing="-1">–</text>`;
+  s += `<text class="t-lbl" x="160" y="192" text-anchor="middle">mph</text>`;
+  s += `<text class="t-num" id="tRpm" x="160" y="236" text-anchor="middle" font-size="22" font-weight="600" opacity=".9">– rpm</text>`;
+  $('#tachSvg').innerHTML = s;
+}
+function setTachMarks() {
+  const base = settings.baseline || 720, thresh = Math.max(settings.floor, base * (1 - settings.dip / 100));
+  const idle = $('#tIdle'); idle.setAttribute('d', tArc(TACH.r + 15, base - 140, base + 140)); idle.setAttribute('opacity', settings.baseline ? 1 : 0.35);
+  const a = tAng(thresh), p1 = tPt(TACH.r + 9, a), p2 = tPt(TACH.r + 22, a), t = $('#tThr');
+  t.setAttribute('x1', p1[0]); t.setAttribute('y1', p1[1]); t.setAttribute('x2', p2[0]); t.setAttribute('y2', p2[1]); t.setAttribute('opacity', App.link ? 1 : 0);
+}
+function sweepGauge() { if (!matchMedia('(prefers-reduced-motion: reduce)').matches) TACH.sweepAt = performance.now(); }
+function flashAlarm(sev) { if (sev !== 'high') return; const el = $('#tach'); el.classList.remove('alarm'); void el.offsetWidth; el.classList.add('alarm'); setTimeout(() => el.classList.remove('alarm'), 2600); }
+function tachFrame(now) {
+  let target = App.link && App.live.rpm != null ? App.live.rpm : 0;
+  if (TACH.sweepAt) {   // cluster self-test sweep on connect
+    const t = (now - TACH.sweepAt) / 1000, ease = x => 1 - Math.pow(1 - x, 3);
+    if (t < 0.7) target = TACH.max * ease(t / 0.7); else if (t < 1.5) target = TACH.max * (1 - ease((t - 0.7) / 0.8)); else TACH.sweepAt = 0;
+    TACH.disp = target;
+  } else TACH.disp += (target - TACH.disp) * 0.2;
+  const v = TACH.disp, prog = $('#tProg');
+  if (prog) {
+    prog.setAttribute('d', v > 15 ? tArc(TACH.r, 0, v) : '');
+    const a = tAng(v), p1 = tPt(TACH.r - 22, a), p2 = tPt(TACH.r + 8, a), tip = $('#tTip');
+    tip.setAttribute('x1', p1[0].toFixed(1)); tip.setAttribute('y1', p1[1].toFixed(1)); tip.setAttribute('x2', p2[0].toFixed(1)); tip.setAttribute('y2', p2[1].toFixed(1));
+    prog.setAttribute('stroke', v >= TACH.red ? '#FF4B2B' : 'url(#pg)');
+  }
+  requestAnimationFrame(tachFrame);
+}
+
+/* ================= instrument rows ================= */
+const METERS = [
+  { k: 'ect', label: 'Coolant', unit: '°F', conv: cToF, d: 0, min: 100, max: 240, zones: [[100, 160, 'cold'], [225, 240, 'bad']], state: v => v > 225 ? 'bad' : v < 160 ? 'cold' : '' },
+  { k: 'volt', label: 'Charging voltage', unit: 'V', d: 1, min: 11.5, max: 15.5, zones: [[11.5, 12.9, 'bad'], [12.9, 13.2, 'warn'], [14.8, 15.1, 'warn'], [15.1, 15.5, 'bad']], state: v => (App.live.rpm || 0) < 500 ? '' : (v < 12.9 || v > 15.1) ? 'bad' : (v < 13.2 || v > 14.8) ? 'warn' : '' },
+  { k: 'trim', label: 'Fuel trim, short + long', unit: '%', d: 0, signed: true, center: true, min: -25, max: 25, zones: [[-25, -10, 'warn'], [10, 25, 'warn']], state: v => Math.abs(v) > 10 ? 'warn' : '' },
+  { k: 'load', label: 'Engine load', unit: '%', d: 0, min: 0, max: 100, zones: [[70, 100, 'warn']], state: () => '' },
+  { k: 'thr', label: 'Throttle', unit: '%', d: 0, min: 0, max: 100, zones: [], state: () => '' },
+  { k: 'tim', label: 'Ignition timing', unit: '°', d: 0, min: -10, max: 45, zones: [], state: () => '' },
+  { k: 'maf', label: 'Air flow', unit: 'g/s', d: 1, min: 0, max: 60, zones: [], state: () => '' },
+  { k: 'iat', label: 'Intake air', unit: '°F', conv: cToF, d: 0, min: 0, max: 160, zones: [[130, 160, 'warn']], state: () => '' },
+  { k: 'fuel', label: 'Fuel level', unit: '%', d: 0, min: 0, max: 100, zones: [[0, 12, 'warn']], state: v => v < 12 ? 'warn' : '' }
+];
+function buildMeters() {
+  $('#meters').innerHTML = METERS.map(m => {
+    const pct = v => ((v - m.min) / (m.max - m.min) * 100).toFixed(1);
+    const z = m.zones.map(([a, b, c]) => `<i class="z ${c}" style="left:${pct(a)}%;width:${(pct(b) - pct(a)).toFixed(1)}%"></i>`).join('');
+    return `<div class="mrow" id="mr_${m.k}"><div class="mhead"><span>${m.label}</span><b><span id="mv_${m.k}">–</span><small>${m.unit}</small></b></div><div class="mbar">${z}${m.center ? '<i class="c"></i>' : ''}<i class="f" id="mf_${m.k}" style="width:0"></i></div></div>`;
+  }).join('');
+}
+function updateMeters(s) {
+  for (const m of METERS) {
+    let raw = m.k === 'trim' ? (s.stft != null && s.ltft != null ? s.stft + s.ltft : null) : s[m.k];
+    const row = document.getElementById('mr_' + m.k); if (!row) continue;
+    if (raw == null) { row.className = 'mrow'; continue; }
+    const v = m.conv ? m.conv(raw) : raw;
+    document.getElementById('mv_' + m.k).textContent = (m.signed && v > 0 ? '+' : '') + v.toFixed(m.d);
+    const f = document.getElementById('mf_' + m.k), p = Math.max(0, Math.min(100, (v - m.min) / (m.max - m.min) * 100));
+    if (m.center) { f.style.left = Math.min(50, p) + '%'; f.style.width = Math.abs(p - 50) + '%'; } else { f.style.left = '0'; f.style.width = p + '%'; }
+    row.className = 'mrow ' + (m.state(v) || '');
+  }
+}
+
+/* ================= live render ================= */
+function mpgFrom(spd, maf) { if (!(spd > 1) || !(maf > 0)) return null; return Math.min(99, spd / (maf * 3600 / 14.7 / 2835) * settings.corr); }
+function render(s) {
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  set('tSpd', s.spd == null ? '–' : Math.round(s.spd)); set('tRpm', s.rpm == null ? '– rpm' : Math.round(s.rpm).toLocaleString() + ' rpm');
+  set('mpgi', (s.spd || 0) < 1 ? 'Idle' : fmt(mpgFrom(s.spd, s.maf)));
+  const T = App.trip;
+  if (T) {
+    const gal = T.stats.fuelG / 2835; set('mpgt', gal > 0.005 ? fmt(T.stats.mi / gal * settings.corr, 1) : '–');
+    set('tripT', fmtDur(T.stats.dur)); set('tripD', T.stats.mi.toFixed(1) + ' mi');
+    const n = T.events.filter(e => e.type !== 'mark').length; set('evCount', n ? `${n} event${n > 1 ? 's' : ''} recorded this trip.` : '');
+  }
+  const base = settings.baseline, thresh = Math.max(settings.floor, (base || 720) * (1 - settings.dip / 100));
+  set('baseline', base ? 'is ' + Math.round(base) + ' rpm' : 'is being learned (needs a warm stop)'); set('thresh', Math.round(thresh) + ' rpm');
+  updateMeters(s);
+  document.body.classList.toggle('driving', (s.spd || 0) > 5);
+  if (!render.t || s.t - render.t > 300) {
+    render.t = s.t; setTachMarks();
+    drawChart($('#liveChart'), App.ring.filter(x => s.t - x.t < 60000), [{ k: 'rpm', c: '#F2EBDD', min: 0, max: 3500, w: 2.2 }, { k: 'spd', c: '#7FC8FF', min: 0, max: 90 }, { k: 'load', c: '#D9A441', min: 0, max: 100, w: 1.4 }], null, { k: 'rpm', v: thresh, min: 0, max: 3500 });
+  }
+}
+function renderRecent() {
+  const T = App.trip; if (!T) return;
+  const ev = T.events.slice(-4).reverse();
+  $('#recentEv').innerHTML = ev.length ? '<h2>This trip</h2><div class="panel list tl">' + ev.map(e => `<div class="it ${e.sev}"><div>${esc(e.msg)}</div><span class="tiny muted">${new Date(e.t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span></div>`).join('') + '</div>' : '';
+}
+function fmtDur(s) { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return h ? `${h}h ${m}m` : `${m}:${String(x).padStart(2, '0')}`; }
+
+/* ================= chart ================= */
+function drawChart(cv, data, series, markT, line) {
+  if (!cv) return;
+  if (!cv.dataset.h) cv.dataset.h = cv.getAttribute('height');
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth || 320, H = +cv.dataset.h;
+  cv.width = W * dpr; cv.height = H * dpr; cv.style.height = H + 'px';
+  const x = cv.getContext('2d'); x.scale(dpr, dpr); x.clearRect(0, 0, W, H);
+  const P = 6; x.strokeStyle = 'rgba(242,235,221,.07)'; x.lineWidth = 1;
+  for (let i = 1; i < 4; i++) { x.beginPath(); x.moveTo(0, H * i / 4); x.lineTo(W, H * i / 4); x.stroke(); }
+  if (!data || data.length < 2) { x.fillStyle = 'rgba(242,235,221,.5)'; x.font = '14px Saira, sans-serif'; x.fillText('Waiting for data', 10, H / 2); return; }
+  const t0 = data[0].t, t1 = data[data.length - 1].t, X = t => P + (t - t0) / Math.max(1, t1 - t0) * (W - 2 * P);
+  if (line) { const y = H - P - (line.v - line.min) / (line.max - line.min) * (H - 2 * P); x.strokeStyle = 'rgba(255,75,43,.75)'; x.setLineDash([4, 5]); x.beginPath(); x.moveTo(0, y); x.lineTo(W, y); x.stroke(); x.setLineDash([]); }
+  for (const s of series) {
+    const vals = data.map(d => d[s.k]).filter(v => v != null); if (!vals.length) continue;
+    const mn = s.min != null ? s.min : Math.min(...vals), mx = s.max != null ? s.max : Math.max(...vals) + 0.001;
+    x.strokeStyle = s.c; x.lineWidth = s.w || 1.8; x.lineJoin = 'round'; x.beginPath(); let started = false;
+    for (const d of data) { if (d[s.k] == null) continue; const y = H - P - (Math.max(mn, Math.min(mx, d[s.k])) - mn) / (mx - mn || 1) * (H - 2 * P); started ? x.lineTo(X(d.t), y) : (x.moveTo(X(d.t), y), started = true); }
+    x.stroke();
+  }
+  if (markT) { x.strokeStyle = '#FF4B2B'; x.lineWidth = 2; x.beginPath(); x.moveTo(X(markT), 0); x.lineTo(X(markT), H); x.stroke(); }
+}
+function sparkline(t) {
+  const sm = t.samples; if (!sm || sm.length < 3) return '';
+  const N = 70, step = Math.max(1, Math.floor(sm.length / N)), pts = [];
+  for (let i = 0; i < sm.length; i += step) pts.push(sm[i]);
+  const t0 = sm[0].t, t1 = sm[sm.length - 1].t, X = tt => ((tt - t0) / Math.max(1, t1 - t0) * 300).toFixed(1), Y = v => (28 - Math.min(1, (v || 0) / 3500) * 26).toFixed(1);
+  const d = pts.map((p, i) => (i ? 'L' : 'M') + X(p.t) + ' ' + Y(p.rpm)).join('');
+  const dots = t.events.filter(e => e.type !== 'mark').map(e => `<circle cx="${X(e.t)}" cy="26" r="3" fill="#FF4B2B"/>`).join('');
+  return `<svg viewBox="0 0 300 30" preserveAspectRatio="none" aria-hidden="true"><path d="${d}" fill="none" stroke="rgba(242,235,221,.55)" stroke-width="1.3" vector-effect="non-scaling-stroke"/>${dots}</svg>`;
+}
+
+/* ================= health / scan tool ================= */
+function needConn() { if (!App.link) { toast('Connect first (or start the simulator).'); return true; } return false; }
+async function withPause(fn) { const was = App.running; App.running = false; await sleep(250); try { return await fn(); } finally { if (was && App.link) { App.running = true; pollLoop(); } } }
+$('#bCodes').onclick = () => { if (needConn()) return; withPause(async () => {
+  const out = $('#healthOut'); out.innerHTML = '<div class="card muted">Reading codes…</div>';
+  const res = {};
+  for (const [m, r, label] of [['03', 0x43, 'Stored'], ['07', 0x47, 'Pending'], ['0A', 0x4A, 'Permanent']]) { try { res[label] = parseDTCs(await cmd(m, 4000), r); } catch (e) { res[label] = null; } }
+  const total = Object.values(res).reduce((n, v) => n + (v ? v.length : 0), 0);
+  const head = `<div class="card"><div class="status"><div class="ring ${total ? 'bad' : ''}">${total}</div><div><b>${total ? (total === 1 ? 'One trouble code found' : total + ' trouble codes found') : 'No trouble codes'}</b><div class="small muted">Read ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} from the engine computer.</div></div></div></div>`;
+  const sections = head + Object.entries(res).map(([k, v]) => `<h2>${k}</h2><div class="card list" style="padding-top:4px;padding-bottom:4px">${v == null ? '<div class="muted" style="padding:10px 0">The car didn’t answer this request.</div>' : v.length ? v.map(c => `<div class="it" style="cursor:default"><div><b style="font:600 19px var(--cond);color:#FF9C88">${c}</b><div class="small muted">${esc(DTC_TEXT[c] || 'Subaru-specific or not in the built-in list. Search “Subaru ' + c + '”.')}</div></div></div>`).join('') : '<div class="muted" style="padding:10px 0">None</div>'}</div>`).join('');
+  out.innerHTML = sections;
+  LS.set('lastScan', { t: Date.now(), res });
+}); };
+$('#bReady').onclick = () => { if (needConn()) return; withPause(async () => {
+  const out = $('#healthOut'); let b = null;
+  try { b = pidBytes(await cmd('0101', 3000), 1, '01'); } catch (e) {}
+  if (!b || b.length < 4) { out.innerHTML = '<div class="card muted">No answer for readiness (PID 01 01).</div>'; return; }
+  const mil = !!(b[0] & 0x80), n = b[0] & 0x7f;
+  const mon = [];
+  [['Misfire', 0], ['Fuel system', 1], ['Components', 2]].forEach(([nm, bit]) => { if (b[1] & (1 << bit)) mon.push([nm, !(b[1] & (1 << (bit + 4)))]); });
+  ['Catalyst', 'Heated catalyst', 'EVAP system', 'Secondary air', 'A/C refrigerant', 'O2 sensor', 'O2 sensor heater', 'EGR/VVT'].forEach((nm, bit) => { if (b[2] & (1 << bit)) mon.push([nm, !(b[3] & (1 << bit))]); });
+  const notReady = mon.filter(m => !m[1]).length;
+  out.innerHTML = `<div class="card"><div class="kv"><span>Check engine light</span><b style="color:${mil ? 'var(--red)' : 'var(--ok)'}">${mil ? 'ON' : 'Off'}</b></div><div class="kv"><span>Codes stored</span><b>${n}</b></div><div class="kv"><span>Smog-check ready?</span><b style="color:${notReady <= 1 ? 'var(--ok)' : 'var(--gold)'}">${notReady <= 1 ? 'Likely yes' : 'Not yet'}</b></div></div><h2>Monitors</h2><div class="card list">${mon.map(m => `<div class="it"><span>${m[0]}</span><span class="tag ${m[1] ? 'ok' : 'med'}">${m[1] ? 'Complete' : 'Not yet'}</span></div>`).join('')}</div><div class="small muted">Monitors go “incomplete” after clearing codes or disconnecting the battery; normal driving (a few days) completes them.</div>`;
+}); };
+$('#bVin').onclick = () => { if (needConn()) return; withPause(async () => {
+  let vin = ''; try { const b = payload(await cmd('0902', 4000)); const i = b.findIndex((v, k) => v === 0x49 && b[k + 1] === 0x02); vin = b.slice(i + 3).filter(c => c >= 48 && c <= 90).map(c => String.fromCharCode(c)).join('').slice(-17); } catch (e) {}
+  $('#healthOut').innerHTML = `<div class="card"><div class="kv"><span>VIN</span><b>${esc(vin || 'not reported')}</b></div><div class="small muted" style="margin-top:8px">Check open recalls with this VIN at nhtsa.gov/recalls.</div></div>`;
+}); };
+$('#bClear').onclick = () => { if (needConn()) return;
+  sheet(`<h3>Clear trouble codes?</h3><div class="small muted">This turns off the check-engine light <b>but also erases freeze-frame data and resets readiness monitors and learned fuel trims</b>. A smog check will fail until you’ve driven a few days. Read and note your codes first. Only do this with the engine OFF (ignition ON).</div><div class="row"><button class="btn" data-x="close">Cancel</button><button class="btn bad" id="cConfirm">Yes, clear codes</button></div>`);
+  $('#cConfirm').onclick = () => { closeSheet(); withPause(async () => { let r = ''; try { r = await cmd('04', 5000); } catch (e) {} $('#healthOut').innerHTML = `<div class="card">${/44/.test(r.replace(/\s/g, '')) ? '✓ Codes cleared.' : 'The car didn’t confirm. Make sure the engine is off and ignition on, then try again.'}</div>`; }); };
+};
+
+/* ================= trips UI ================= */
+async function showTrips() {
+  $('#tripDetail').style.display = 'none'; $('#eventDetail').style.display = 'none'; $('#tripsList').style.display = 'block';
+  const trips = await DB.all();
+  const dipTrips = trips.filter(t => t.events.some(e => e.type === 'dip'));
+  let pat = '';
+  if (dipTrips.length) {
+    const evs = trips.flatMap(t => t.events.filter(e => e.type === 'dip'));
+    const warm = evs.filter(e => (e.detail.ect || 0) >= 70).length, early = evs.filter(e => e.detail.sinceStop != null && e.detail.sinceStop < 3).length;
+    const minAvg = Math.round(evs.reduce((a, e) => a + (e.detail.minRpm || 0), 0) / evs.length);
+    pat = `<h2 style="margin-top:14px">What we’ve caught</h2><div class="card"><div class="status"><div class="ring bad">${evs.length}</div><div><b>Idle dip${evs.length > 1 ? 's' : ''} across ${dipTrips.length} trip${dipTrips.length > 1 ? 's' : ''}</b><div class="small muted">${early} within 3 s of stopping, ${warm} with the engine warm. Lowest RPM averaged ${minAvg}.</div></div></div>
+    <div class="tip">${early >= evs.length * 0.6 ? 'The dips cluster right after you stop. That’s the pattern Subaru TSB WTT-79 describes: a load comes on as the car stops. Ask the dealer whether the ECM update was done for your VIN.' : 'The dips aren’t tied to the moment you stop. Keep logging, and compare fuel trims and voltage in each event.'}</div></div>`;
+  }
+  const rows = trips.slice(0, 60).map(t => {
+    const gal = t.stats.fuelG / 2835, mpg = gal > 0.01 ? (t.stats.mi / gal * settings.corr).toFixed(1) : '–', ev = t.events.filter(e => e.type !== 'mark').length;
+    const d = new Date(t.start);
+    return `<div class="trip" data-trip="${t.id}" role="button" tabindex="0"><div class="when">${d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}, ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</div>
+      <div class="mpg"><b>${mpg}</b><span>MPG</span></div>
+      <div class="meta">${t.stats.mi.toFixed(1)} mi in ${fmtDur(t.stats.dur)}${ev ? `, <span style="color:#FF9C88">${ev} event${ev > 1 ? 's' : ''}</span>` : ', no events'}${t.source === 'Simulator' ? ' (simulator)' : ''}</div>${sparkline(t)}</div>`;
+  }).join('');
+  $('#tripsList').innerHTML = pat + '<h2' + (pat ? '' : ' style="margin-top:14px"') + '>Trips</h2>' + (rows ? `<div class="panel">${rows}</div>` : '<div class="card muted">No trips yet. Connect to the car or start the simulator, and drives record on their own.</div>');
+  document.querySelectorAll('[data-trip]').forEach(el => { el.onclick = () => showTrip(el.dataset.trip); el.onkeydown = e => { if (e.key === 'Enter') showTrip(el.dataset.trip); }; });
+}
+
+function tipsFor(t) {
+  const s = t.stats, tips = [], gal = s.fuelG / 2835, idlePct = s.dur ? s.idle / s.dur * 100 : 0;
+  const dips = t.events.filter(e => e.type === 'dip');
+  if (dips.length) tips.push(`${dips.length} idle dip${dips.length > 1 ? 's' : ''} recorded at stops (lowest ${Math.min(...dips.map(e => e.detail.minRpm || 9999))} rpm). Open each event below to see load, voltage and fuel trims at that moment.`);
+  if (s.idle > 240 || idlePct > 25) tips.push(`You idled ${fmtDur(s.idle)} (${idlePct.toFixed(0)}% of the trip) and burned about ${(s.idleG / 2835).toFixed(2)} gal doing it. Idling more than a minute or so uses more gas than restarting.`);
+  if (s.hardAcc >= 3) tips.push(`${s.hardAcc} hard accelerations. Bursts above 70% load used ${gal ? (s.hiLoadG / s.fuelG * 100).toFixed(0) : 0}% of this trip’s fuel. With the CVT, rolling into the throttle keeps RPM low and costs almost no time.`);
+  if (s.hardBrk >= 3) tips.push(`${s.hardBrk} hard brakes. Looking further ahead and coasting earlier saves fuel and brake pads.`);
+  if (s.fastS > 180 && s.hwyS > 120 && s.fastG > 0 && s.hwyG > 0) { const a = s.fastMi / (s.fastG / 2835), b = s.hwyMi / (s.hwyG / 2835); if (b > a * 1.05) tips.push(`Above 72 mph you averaged ${(a * settings.corr).toFixed(1)} MPG vs ${(b * settings.corr).toFixed(1)} MPG at 55–72. Cruising at 65–70 is the sweet spot.`); }
+  const trimEv = t.events.find(e => e.type === 'trim'); if (trimEv) tips.push(trimEv.detail.atIdle ? 'Fuel trims ran lean at idle; that often points to a vacuum leak (PCV hose, intake boot) or a dirty MAF sensor.' : 'Fuel trims were out of range while driving; worth a look at the MAF sensor and fuel delivery.');
+  if (!tips.length) tips.push('Smooth trip. Nothing stood out.');
+  const score = Math.max(0, Math.min(100, Math.round(100 - s.hardAcc * 4 - s.hardBrk * 4 - Math.max(0, idlePct - 10) * 0.8)));
+  return { tips, score };
+}
+async function showTrip(id) {
+  const t = memTrips[id]; if (!t) return;
+  $('#tripsList').style.display = 'none'; $('#eventDetail').style.display = 'none';
+  const el = $('#tripDetail'); el.style.display = 'block'; window.scrollTo(0, 0);
+  const s = t.stats, gal = s.fuelG / 2835, { tips, score } = tipsFor(t);
+  el.innerHTML = `<button class="back" id="tBack">‹ All trips</button>
+  <div class="card"><h3>${new Date(t.start).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</h3>
+  <div class="grid3" style="margin-top:8px"><div class="g"><div class="l">MPG</div><div class="v">${gal > 0.01 ? (s.mi / gal * settings.corr).toFixed(1) : '–'}</div></div><div class="g"><div class="l">Miles</div><div class="v">${s.mi.toFixed(1)}</div></div><div class="g"><div class="l">Score</div><div class="v">${score}</div></div></div>
+  <div style="margin-top:10px"><div class="kv"><span>Duration</span><b>${fmtDur(s.dur)}</b></div><div class="kv"><span>Fuel used</span><b>${(gal * (1 / settings.corr)).toFixed(2)} gal, $${(gal / settings.corr * settings.price).toFixed(2)}</b></div><div class="kv"><span>Idle time</span><b>${fmtDur(s.idle)}</b></div><div class="kv"><span>Hard accelerations, brakes</span><b>${s.hardAcc} / ${s.hardBrk}</b></div><div class="kv"><span>Top RPM and speed</span><b>${Math.round(s.maxRpm)}, ${Math.round(s.maxSpd)} mph</b></div><div class="kv"><span>Max coolant</span><b>${s.maxEct ? Math.round(cToF(s.maxEct)) + '°F' : '–'}</b></div></div></div>
+  <div class="panel chartbox" style="margin-bottom:12px"><canvas id="tripChart" height="140"></canvas><div class="legend"><span><i style="background:#F2EBDD"></i>RPM</span><span><i style="background:#7FC8FF"></i>Speed</span><span><i style="background:#FF4B2B"></i>Events</span></div></div>
+  <h2>Tips</h2>${tips.map(x => `<div class="tip">${esc(x)}</div>`).join('')}
+  <h2>Events</h2><div class="card list">${t.events.length ? t.events.map((e, i) => `<div class="it" data-ev="${i}"><div><span class="tag ${e.sev}">${e.type.toUpperCase()}</span>${esc(e.msg)}</div><span class="tiny muted">${new Date(e.t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })} ›</span></div>`).join('') : '<div class="muted">No events. Engine behaved normally.</div>'}</div>
+  <div class="row"><button class="btn" id="tCopy">Copy CSV</button><button class="btn" id="tDl">Download CSV</button></div>
+  <button class="btn" id="tReport">Copy mechanic summary</button>
+  <button class="btn bad" id="tDel">Delete trip</button>`;
+  drawChart($('#tripChart'), t.samples, [{ k: 'rpm', c: '#F2EBDD', min: 0, max: 4000 }, { k: 'spd', c: '#7FC8FF', min: 0, max: 90 }], null);
+  const cv = $('#tripChart'), cx = cv.getContext('2d'), t0 = t.samples.length ? t.samples[0].t : 0, t1 = t.samples.length ? t.samples[t.samples.length - 1].t : 1, W = cv.clientWidth;
+  cx.fillStyle = '#FF4B2B'; t.events.forEach(e => { const xx = 6 + (e.t - t0) / Math.max(1, t1 - t0) * (W - 12); cx.fillRect(xx - 1.5, 0, 3, 10); });
+  $('#tBack').onclick = showTrips;
+  el.querySelectorAll('[data-ev]').forEach(n => n.onclick = () => showEvent(t, +n.dataset.ev));
+  $('#tCopy').onclick = () => copyText(tripCsv(t), 'CSV copied, paste it into a spreadsheet or email.');
+  $('#tDl').onclick = () => download(`impreza-trip-${new Date(t.start).toISOString().slice(0, 16).replace(':', '')}.csv`, tripCsv(t));
+  $('#tReport').onclick = () => copyText(mechanicSummary(t), 'Summary copied, paste it into a text or email to your mechanic.');
+  $('#tDel').onclick = () => { sheet(`<h3>Delete this trip?</h3><div class="small muted">This can’t be undone.</div><div class="row"><button class="btn" data-x="close">Cancel</button><button class="btn bad" id="dYes">Delete</button></div>`); $('#dYes').onclick = async () => { closeSheet(); await DB.del(t.id); showTrips(); }; };
+}
+const EXPLAIN = {
+  dip: 'RPM dropped well below your normal warm idle while stopped, which is the “choking” feeling. Compare load and voltage at the red line: if load jumps (A/C compressor, CVT engaging, alternator) just as RPM falls, the idle control isn’t catching the load in time. That’s what Subaru TSB WTT-79 fixes on 2017–2019 Imprezas with an engine computer update. If short-term fuel trim shoots positive (lean) during the dip, a vacuum leak or dirty throttle body is also worth checking.',
+  stall: 'The engine stopped while the ignition stayed on. Note whether it happened right after stopping (idle control / TSB WTT-79) or randomly (fuel pump or ignition coil recalls cover some 2018 Imprezas).',
+  rough: 'RPM kept swinging at idle with the engine warm. Common causes: a misfire (coil/plug), a vacuum leak, or a dirty throttle body. Read codes and check Mode 06 misfire counts at a shop.',
+  trim: 'The computer is adding or removing a lot of fuel to keep the mixture right. Lean (+) at idle that improves at speed usually means a vacuum leak; lean everywhere suggests the MAF sensor or fuel delivery.',
+  volt: 'System voltage was outside the normal 13.2–14.8 V while running. Low = weak battery, alternator or loose terminal; that can also make idle unstable.',
+  heat: 'Coolant ran hotter than normal. Pull over safely and let it cool; check coolant level when cold.',
+  dtc: 'The engine computer stored a new trouble code during the drive. Open Health → Read trouble codes.',
+  mark: 'You marked this moment. Look for anything unusual around the red line.'
+};
+function showEvent(t, i) {
+  const e = t.events[i]; $('#tripDetail').style.display = 'none';
+  const el = $('#eventDetail'); el.style.display = 'block'; window.scrollTo(0, 0);
+  const full = e.pre.concat(e.post), data = full.filter(x => x.t >= e.t - 20000 && x.t <= e.t + 15000), d = e.detail;
+  const row = (k, l, f) => d[k] != null ? `<div class="kv"><span>${l}</span><b>${f(d[k])}</b></div>` : '';
+  el.innerHTML = `<button class="back" id="eBack">‹ Back to trip</button>
+  <div class="card"><span class="tag ${e.sev}">${e.type.toUpperCase()}</span><h3 style="margin-top:6px">${esc(e.msg)}</h3><div class="small muted">${new Date(e.t).toLocaleString()}</div></div>
+  <div class="panel chartbox" style="margin-bottom:12px"><canvas id="evChart" height="190"></canvas>
+  <div class="legend"><span><i style="background:#F2EBDD"></i>RPM</span><span><i style="background:#7FC8FF"></i>Speed</span><span><i style="background:#D9A441"></i>Load</span><span><i style="background:#B79CFF"></i>Voltage</span><span><i style="background:#FF8FB1"></i>Short trim</span><span><i style="background:#FF4B2B"></i>Event</span></div>
+  <div class="tiny muted" style="margin-top:4px">Zoomed to 20 s before → 15 s after (the CSV has the full 60 s / 30 s). Each line is scaled to its own range.</div></div>
+  <div class="card small">${row('minRpm', 'Lowest RPM', v => v + ' rpm')}${row('baseline', 'Normal warm idle', v => v ? v + ' rpm' : '–')}${row('sinceStop', 'Seconds after stopping', v => v + ' s')}${row('load', 'Engine load', v => v + ' %')}${row('volt', 'Voltage', v => v + ' V')}${row('stft', 'Short-term trim', v => (v > 0 ? '+' : '') + v + ' %')}${row('ltft', 'Long-term trim', v => (v > 0 ? '+' : '') + v + ' %')}${row('tim', 'Ignition timing', v => v + '°')}${row('ect', 'Coolant', v => Math.round(cToF(v)) + '°F')}${row('thr', 'Throttle', v => v + ' %')}</div>
+  <div class="tip">${esc(EXPLAIN[e.type] || '')}</div>
+  <div class="tip warn">Was the A/C or defrost on? The A/C compressor isn’t visible through standard OBD data, so remember it for the dealer.</div>
+  <button class="btn" id="eCopy">Copy event data (CSV)</button>`;
+  drawChart($('#evChart'), data, [{ k: 'rpm', c: '#F2EBDD', min: 0, max: Math.max(1200, ...data.map(x => x.rpm || 0)) }, { k: 'spd', c: '#7FC8FF', min: 0 }, { k: 'load', c: '#D9A441', min: 0, max: 100 }, { k: 'volt', c: '#B79CFF', min: 11, max: 15.5 }, { k: 'stft', c: '#FF8FB1', min: -25, max: 25 }], e.t);
+  $('#eBack').onclick = () => showTrip(t.id);
+  $('#eCopy').onclick = () => copyText(toCsv(full), 'Event data copied.');
+}
+function toCsv(rows) { return 'time,' + FIELDS.join(',') + '\n' + rows.map(r => new Date(r.t).toISOString() + ',' + FIELDS.map(k => r[k] ?? '').join(',')).join('\n'); }
+function tripCsv(t) { return toCsv(t.samples) + '\n\n# events\ntime,type,message\n' + t.events.map(e => `${new Date(e.t).toISOString()},${e.type},"${e.msg.replace(/"/g, "'")}"`).join('\n'); }
+function mechanicSummary(t) {
+  const s = t.stats, gal = s.fuelG / 2835, scan = LS.get('lastScan', null);
+  return `2018 Subaru Impreza Sport sedan (FB20, CVT): drive log summary
+Trip: ${new Date(t.start).toLocaleString()}, ${fmtDur(s.dur)}, ${s.mi.toFixed(1)} mi, ${gal > 0.01 ? (s.mi / gal * settings.corr).toFixed(1) : '–'} MPG
+Normal warm idle (learned): ${settings.baseline ? Math.round(settings.baseline) + ' rpm' : 'n/a'}
+Events:
+${t.events.map(e => `- ${new Date(e.t).toLocaleTimeString()} ${e.type.toUpperCase()}: ${e.msg} | load ${e.detail.load ?? '–'}%, ${e.detail.volt ?? '–'} V, STFT ${e.detail.stft ?? '–'}%, LTFT ${e.detail.ltft ?? '–'}%, coolant ${e.detail.ect != null ? Math.round(cToF(e.detail.ect)) + '°F' : '–'}`).join('\n') || '- none'}
+${scan ? `Last code scan (${new Date(scan.t).toLocaleDateString()}): stored ${(scan.res.Stored || []).join(', ') || 'none'}; pending ${(scan.res.Pending || []).join(', ') || 'none'}` : ''}
+Question for dealer: has TSB WTT-79 (ECM reprogram for idle drop/stall when coming to a stop) and recall WRE-21 been done on this VIN?`;
+}
+async function copyText(txt, msg) {
+  try { await navigator.clipboard.writeText(txt); toast(msg); }
+  catch (e) { sheet(`<h3>Copy</h3><div class="small muted">Select all and copy:</div><textarea style="width:100%;height:220px;background:#0f141b;color:#e8edf3;border:1px solid #25303d;border-radius:10px;padding:8px;font-size:12px" readonly>${esc(txt)}</textarea><button class="btn" data-x="close">Done</button>`); }
+}
+function download(name, txt) {
+  try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/csv' })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); toast('If nothing downloaded, use Copy CSV instead.'); }
+  catch (e) { copyText(txt, 'Copied instead.'); }
+}
+
+/* ================= sheet / nav / settings ================= */
+function sheet(html) { $('#sheet').innerHTML = html; $('#modal').style.display = 'flex'; $('#sheet').querySelectorAll('[data-x=close]').forEach(b => b.onclick = closeSheet); }
+function closeSheet() { $('#modal').style.display = 'none'; }
+$('#modal').onclick = e => { if (e.target.id === 'modal') closeSheet(); };
+function go(v) {
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('act', b.dataset.v === v));
+  document.querySelectorAll('main section').forEach(s => s.classList.toggle('act', s.id === 'v-' + v));
+  if (v === 'trips') showTrips();
+  if (v === 'set') renderLog();
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => go(b.dataset.v));
+
+$('#sDip').value = String(settings.dip); $('#sFloor').value = settings.floor; $('#sVoice').value = String(settings.voice); $('#sPrice').value = settings.price; $('#sCorr').value = settings.corr; $('#sSimSpeed').value = String(settings.simSpeed);
+$('#sDip').onchange = e => { settings.dip = +e.target.value; saveSettings(); };
+$('#sFloor').onchange = e => { settings.floor = Math.max(200, Math.min(900, +e.target.value || 500)); e.target.value = settings.floor; saveSettings(); };
+$('#sVoice').onchange = e => { settings.voice = +e.target.value; saveSettings(); };
+$('#sPrice').onchange = e => { settings.price = Math.max(0, +e.target.value || 0); saveSettings(); };
+$('#sCorr').onchange = e => { settings.corr = Math.max(0.5, Math.min(1.5, +e.target.value || 1)); e.target.value = settings.corr; saveSettings(); };
+$('#sSimSpeed').onchange = e => { settings.simSpeed = +e.target.value; saveSettings(); };
+$('#bResetBase').onclick = () => { settings.baseline = null; saveSettings(); toast('Idle baseline reset; it re-learns at your next few warm stops.'); };
+$('#bWipe').onclick = () => { sheet(`<h3>Delete all trips?</h3><div class="small muted">Every recorded trip and event on this phone will be erased. This can’t be undone.</div><div class="row"><button class="btn" data-x="close">Cancel</button><button class="btn bad" id="wYes">Delete all</button></div>`); $('#wYes').onclick = async () => { closeSheet(); for (const t of await DB.all()) await DB.del(t.id); toast('All trips deleted.'); }; };
+
+$('#bCopyLog').onclick = () => copyText(`ImprezaLog connection log, ${new Date().toLocaleString()}\n${navigator.userAgent}\nWeb Bluetooth: ${navigator.bluetooth ? 'yes' : 'no'}\n\n` + (CLOG.lines.join('\n') || '(empty)'), 'Log copied. Paste it into a message.');
+$('#bClearLog').onclick = () => { CLOG.lines.length = 0; LS.set('connlog', []); renderLog(); };
+window.addEventListener('error', e => clog('App error: ' + e.message + (e.lineno ? ' (line ' + e.lineno + ')' : '')));
+window.addEventListener('unhandledrejection', e => clog('App error: ' + errText(e.reason)));
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
+
+if (!navigator.bluetooth) { const n = document.createElement('div'); n.className = 'tiny muted'; n.style.marginTop = '8px'; n.textContent = 'Bluetooth not available in this browser. Simulator only here.'; $('#connectCard').appendChild(n); }
+buildTach(); buildMeters(); setTachMarks(); requestAnimationFrame(tachFrame);
+window.__app = { App, D, settings, parseDTCs, pidBytes, payload, DB };
+</script>
+</body>
+</html>

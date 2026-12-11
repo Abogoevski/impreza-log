@@ -1,0 +1,193 @@
+// End-to-end check in headless Chromium at a phone viewport.
+//   node tests/sim.mjs                 -> serves this folder locally and tests it
+//   node tests/sim.mjs https://...     -> tests a deployed copy (shorter run)
+import { chromium } from 'playwright';
+import http from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { mkdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join, extname, normalize } from 'node:path';
+
+const here = dirname(fileURLToPath(import.meta.url)), root = join(here, '..'), shots = join(here, 'shots');
+mkdirSync(shots, { recursive: true });
+const remote = process.argv[2];
+const RUN_MS = remote ? 20000 : 60000;
+
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
+let server, base = remote;
+if (!remote) {
+  server = http.createServer(async (req, res) => {
+    let p = decodeURIComponent(new URL(req.url, 'http://x').pathname); if (p.endsWith('/')) p += 'index.html';
+    const file = normalize(join(root, p));
+    if (!file.startsWith(root)) { res.writeHead(403); return res.end(); }
+    try { const body = await readFile(file); res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream' }); res.end(body); }
+    catch (e) { res.writeHead(404); res.end('not found'); }
+  });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  base = `http://localhost:${server.address().port}/`;
+}
+if (!base.endsWith('/')) base += '/';
+
+const results = []; let failed = false;
+const check = (name, ok, extra = '') => { results.push(`${ok ? 'PASS' : 'FAIL'}  ${name}${extra ? '  — ' + extra : ''}`); if (!ok) failed = true; console.log(results[results.length - 1]); };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+const browser = await chromium.launch();
+const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
+
+/* ---------------- 1. simulator drive ---------------- */
+{
+  const ctx = await browser.newContext({ ...phone, permissions: ['clipboard-read', 'clipboard-write'] });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('pageerror', e => errors.push('pageerror: ' + e.message));
+  // 3x simulator speed so several stops happen inside the run (each stop stumbles 60% of the time)
+  await page.addInitScript(() => { if (!localStorage.getItem('il_settings')) localStorage.setItem('il_settings', JSON.stringify({ simSpeed: 3, voice: 0 })); });
+
+  const resp = await page.goto(base, { waitUntil: 'load' });
+  check('page loads', resp.ok(), `HTTP ${resp.status()}`);
+  await page.screenshot({ path: join(shots, '01-start.png') });
+
+  await page.click('#bSim');
+  await page.waitForSelector('#liveWrap', { state: 'visible' });
+  await sleep(6000);
+  await page.screenshot({ path: join(shots, '02-live-6s.png') });
+  await sleep(RUN_MS - 6000);
+  const dips = () => page.evaluate(() => (window.__app.App.trip ? window.__app.App.trip.events : []).filter(e => e.type === 'dip').length);
+  let waited = RUN_MS;
+  while (await dips() < 1 && waited < 180000) { await sleep(5000); waited += 5000; }
+  check(`simulator ran ${Math.round(waited / 1000)} s; idle-dip event fired`, await dips() >= 1, `${await dips()} dip(s)`);
+  await page.screenshot({ path: join(shots, '03-live-end.png'), fullPage: true });
+
+  // scan tool
+  await page.click('nav button[data-v=health]');
+  await page.click('#bCodes');
+  await page.waitForFunction(() => /trouble code/i.test(document.querySelector('#healthOut').textContent) && !/Reading codes/.test(document.querySelector('#healthOut').textContent));
+  const codes1 = await page.textContent('#healthOut');
+  check('codes read (simulator has P0507 stored)', /P0507/.test(codes1));
+  await page.screenshot({ path: join(shots, '04-codes.png'), fullPage: true });
+  await page.click('#bClear');
+  await page.waitForSelector('#cConfirm', { state: 'visible' });
+  await page.screenshot({ path: join(shots, '05-clear-confirm.png') });
+  await page.click('#cConfirm');
+  await page.waitForFunction(() => /Codes cleared/.test(document.querySelector('#healthOut').textContent));
+  await page.click('#bCodes');
+  await page.waitForFunction(() => /No trouble codes/.test(document.querySelector('#healthOut').textContent));
+  check('codes clear (behind confirmation) and re-read shows none', true);
+  await page.click('#bReady'); await page.waitForFunction(() => /Monitors/.test(document.querySelector('#healthOut').textContent));
+  await page.click('#bVin'); await page.waitForFunction(() => /VIN/.test(document.querySelector('#healthOut').textContent));
+  check('readiness and VIN read', /SIMULATOR0IMPREZA/.test(await page.textContent('#healthOut')));
+
+  // connection log
+  await page.click('nav button[data-v=set]');
+  await page.locator('#connLog').scrollIntoViewIfNeeded();
+  const logText = await page.textContent('#connLog');
+  check('connection log shows commands and raw responses', /> 0100\s+< 41 00 BE 3F A8 13/.test(logText) && /> 03\s+< 43 01/.test(logText) && /> 04\s+< 44/.test(logText));
+  const lines = logText.split('\n').length;
+  check('connection log capped at 100 lines', lines <= 100, `${lines} lines`);
+  await page.screenshot({ path: join(shots, '06-settings-log.png') });
+  await page.click('#bCopyLog');
+  await sleep(300);
+  const clip = await page.evaluate(() => navigator.clipboard.readText());
+  check('Copy log puts the log on the clipboard', /ImprezaLog connection log/.test(clip) && clip.includes('> 0100'));
+
+  // stop -> trip saved
+  await page.click('nav button[data-v=drive]');
+  await page.click('#bStop');
+  await page.waitForSelector('.trip');
+  await page.screenshot({ path: join(shots, '07-trips.png'), fullPage: true });
+  await page.reload({ waitUntil: 'load' });
+  const saved = await page.evaluate(async () => (await window.__app.DB.all()).map(t => ({ dur: t.stats.dur, ev: t.events.length, n: t.samples.length })));
+  check('trip saved and still there after reload', saved.length === 1 && saved[0].n > 20, JSON.stringify(saved));
+  await page.click('nav button[data-v=trips]');
+  await page.click('.trip');
+  await page.waitForSelector('#tripChart');
+  await page.screenshot({ path: join(shots, '08-trip-detail.png'), fullPage: true });
+  await page.click('[data-ev]');
+  await page.waitForSelector('#evChart');
+  await page.screenshot({ path: join(shots, '09-event.png'), fullPage: true });
+
+  // PWA: manifest, icons, service worker, offline
+  const man = await page.evaluate(async () => { const href = document.querySelector('link[rel=manifest]').href; const r = await fetch(href); const m = await r.json(); const icons = []; for (const i of m.icons) { const u = new URL(i.src, href).href; const ir = await fetch(u); const bmp = await createImageBitmap(await ir.blob()); icons.push({ src: i.src, ok: ir.ok, size: bmp.width + 'x' + bmp.height, want: i.sizes, purpose: i.purpose }); } return { m, icons }; });
+  check('manifest valid', man.m.name === 'ImprezaLog' && man.m.display === 'standalone' && man.m.orientation === 'portrait' && man.m.theme_color === '#0B1A3D' && man.m.background_color === '#071230' && !!man.m.start_url);
+  check('icons load at declared sizes (192, 512, maskable)', man.icons.length === 3 && man.icons.every(i => i.ok && i.size === i.want) && man.icons.some(i => i.purpose === 'maskable'), man.icons.map(i => `${i.src} ${i.size}`).join(', '));
+  const sw = await page.evaluate(async () => { const reg = await Promise.race([navigator.serviceWorker.ready, new Promise(r => setTimeout(() => r(null), 15000))]); return reg ? { scope: reg.scope, state: reg.active && reg.active.state } : null; });
+  check('service worker registered and active', !!sw && sw.state === 'activated', sw ? sw.scope : 'none');
+  const cached = await page.evaluate(async () => { const out = []; for (const k of await caches.keys()) for (const r of await (await caches.open(k)).keys()) out.push(r.url); return out; });
+  check('page and Google Fonts are in the offline cache', cached.some(u => /index\.html$/.test(u)) && cached.some(u => u.includes('fonts.googleapis.com')) && cached.some(u => u.includes('fonts.gstatic.com')), `${cached.length} cached files`);
+  await page.reload({ waitUntil: 'load' });           // make sure this load is controlled by the worker
+  const errsBeforeOffline = errors.length;
+  await ctx.setOffline(true);
+  let offlineOk = false;
+  try { await page.reload({ waitUntil: 'load' }); offlineOk = await page.evaluate(async () => { await document.fonts.ready; return !!document.querySelector('#bSim') && document.fonts.check('600 16px Saira'); }); } catch (e) {}
+  check('opens with no signal (offline reload, fonts included)', offlineOk);
+  await page.click('#bSim'); await sleep(2500);
+  await page.screenshot({ path: join(shots, '10-offline.png') });
+  await ctx.setOffline(false);
+  check('no console errors', errors.length === 0, errors.slice(0, 5).join(' | ') + (errors.length > errsBeforeOffline ? ' (some while offline)' : ''));
+  await ctx.close();
+}
+
+/* ---------------- 2. Bluetooth path with a fake Veepeak-style adapter ---------------- */
+{
+  const ctx = await browser.newContext(phone);
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('pageerror', e => errors.push('pageerror: ' + e.message));
+  await page.addInitScript(() => {
+    localStorage.setItem('il_settings', JSON.stringify({ voice: 0 }));
+    const full = s => `0000${s}-0000-1000-8000-00805f9b34fb`;
+    window.__ble = { ignition: false, options: null, writes: 0 };
+    const mkChar = (uuid, props) => Object.assign(new EventTarget(), { uuid: full(uuid), properties: Object.assign({ read: false, write: false, writeWithoutResponse: false, notify: false, indicate: false }, props) });
+    const notify = mkChar('fff1', { notify: true, read: true }), write = mkChar('fff2', { write: true, writeWithoutResponse: true });
+    notify.startNotifications = async () => notify;
+    let sim = null, inbuf = '';
+    const reply = text => { const bytes = new TextEncoder().encode(text); let i = 0; const pump = () => { if (i >= bytes.length) return; const chunk = bytes.slice(i, i + 20); i += 20; notify.value = new DataView(chunk.buffer); notify.dispatchEvent(new Event('characteristicvaluechanged')); setTimeout(pump, 2); }; setTimeout(pump, 5); };
+    write.writeValueWithoutResponse = write.writeValue = async buf => {
+      window.__ble.writes++;
+      if (buf.byteLength > 20) throw new Error('chunk over 20 bytes');
+      inbuf += new TextDecoder().decode(buf);
+      if (!inbuf.includes('\r')) return;
+      const c = inbuf.trim().toUpperCase(); inbuf = '';
+      sim = sim || new SimLink();                                       // the app's own simulated car answers
+      if (/^0[1-9A]/.test(c) && !window.__ble.ignition) return reply('SEARCHING...\rUNABLE TO CONNECT\r\r>');
+      const r = await sim.send(c);
+      reply((/^AT|^ST/.test(c) ? r : r.replace(/ /g, '')) + '\r\r>');   // ATS0: no spaces, like the real adapter
+    };
+    const service = { uuid: full('fff0'), getCharacteristics: async () => [notify, write] };
+    const generic = { uuid: full('18f0'), getCharacteristics: async () => [mkChar('2af0', { notify: true }), mkChar('2af1', { write: true })] };
+    const dev = Object.assign(new EventTarget(), { name: 'VEEPEAK', id: 'fake-1' });
+    dev.gatt = { connected: false, connect: async () => { dev.gatt.connected = true; return { getPrimaryServices: async () => [service, generic] }; }, disconnect: () => { dev.gatt.connected = false; dev.dispatchEvent(new Event('gattserverdisconnected')); } };
+    Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: { requestDevice: async o => { window.__ble.options = o; return dev; } } });
+  });
+  await page.goto(base, { waitUntil: 'load' });
+  await page.click('#bConnect');
+  await page.waitForFunction(() => /ignition is ON/.test(document.querySelector('#btHelp').textContent), null, { timeout: 40000 });
+  check('ignition off: plain "car isn’t answering… ignition is ON" message stays on screen', true, (await page.textContent('#btHelp')).trim().slice(0, 90));
+  await page.screenshot({ path: join(shots, '11-ignition-off.png') });
+  const opts = await page.evaluate(() => window.__ble.options);
+  const want = [0xfff0, 0xffe0, 0x18f0, 0xae30, 0xffe5, 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', '6e400001-b5a3-f393-e0a9-e50e24dcca9e'];
+  check('requestDevice asks for all 7 BLE-serial services', want.every(u => opts.optionalServices.includes(u)) && opts.acceptAllDevices === true);
+  await page.evaluate(() => { window.__ble.ignition = true; });
+  await page.click('#bConnect');                                         // retry without re-picking the device
+  await page.waitForSelector('#liveWrap', { state: 'visible', timeout: 40000 });
+  await sleep(4000);
+  const live = await page.evaluate(() => ({ rpm: window.__app.App.live.rpm, pill: document.querySelector('#conn').textContent, help: document.querySelector('#btHelp').textContent }));
+  check('ignition on: retry connects, live RPM flows over the BLE path', live.rpm > 300 && live.pill === 'VEEPEAK' && !live.help, `rpm ${Math.round(live.rpm)}, pill "${live.pill}"`);
+  await page.click('nav button[data-v=set]');
+  await page.locator('#connLog').scrollIntoViewIfNeeded();
+  const log = await page.textContent('#connLog');
+  check('log records device, services, characteristics picked and the failure', /picked device "VEEPEAK"/.test(log) && /2 service\(s\) found: fff0, 18f0/.test(log) && /using service fff0, write fff2, notify fff1/.test(log) && /UNABLE TO CONNECT/.test(log));
+  await page.screenshot({ path: join(shots, '12-ble-log.png') });
+  console.log('\n--- connection log from the fake-adapter run ---\n' + log + '\n');
+  check('no console errors (Bluetooth run)', errors.length === 0, errors.slice(0, 5).join(' | '));
+  await ctx.close();
+}
+
+await browser.close();
+if (server) server.close();
+console.log('\n' + results.join('\n'));
+console.log(failed ? '\nFAILED' : '\nALL PASSED');
+process.exit(failed ? 1 : 0);

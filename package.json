@@ -1,0 +1,12 @@
+{
+  "name": "impreza-log",
+  "private": true,
+  "description": "ImprezaLog: OBD-II drive logger (single-file PWA). Dev tooling only; the app itself is index.html.",
+  "scripts": {
+    "icons": "node tests/make-icons.mjs",
+    "test": "node tests/sim.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.0"
+  }
+}
