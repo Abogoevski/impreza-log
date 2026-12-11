@@ -74,7 +74,7 @@ const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isM
   await page.waitForFunction(() => /Codes cleared/.test(document.querySelector('#healthOut').textContent));
   await page.click('#bCodes');
   await page.waitForFunction(() => /No trouble codes/.test(document.querySelector('#healthOut').textContent));
-  check('codes clear (behind confirmation) and re-read shows none', true);
+  check('codes clear (behind confirmation) and re-read shows none', /No trouble codes/.test(await page.textContent('#healthOut')) && !/P0507/.test(await page.textContent('#healthOut')));
   await page.click('#bReady'); await page.waitForFunction(() => /Monitors/.test(document.querySelector('#healthOut').textContent));
   await page.click('#bVin'); await page.waitForFunction(() => /VIN/.test(document.querySelector('#healthOut').textContent));
   check('readiness and VIN read', /SIMULATOR0IMPREZA/.test(await page.textContent('#healthOut')));
@@ -84,6 +84,8 @@ const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isM
   await page.locator('#connLog').scrollIntoViewIfNeeded();
   const logText = await page.textContent('#connLog');
   check('connection log shows commands and raw responses', /> 0100\s+< 41 00 BE 3F A8 13/.test(logText) && /> 03\s+< 43 01/.test(logText) && /> 04\s+< 44/.test(logText));
+  check('VIN is not written to the log', /> 0902\s+< \(answered/.test(logText) && !/49 02 01/.test(logText));
+  check('connect details stay pinned at the top of the log', /Simulator started/.test(logText.split('\n')[0]));
   const lines = logText.split('\n').length;
   check('connection log capped at 100 lines', lines <= 100, `${lines} lines`);
   await page.screenshot({ path: join(shots, '06-settings-log.png') });
@@ -136,10 +138,10 @@ const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isM
   const errors = [];
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   page.on('pageerror', e => errors.push('pageerror: ' + e.message));
-  await page.addInitScript(() => {
+  const fakeBle = () => {
     localStorage.setItem('il_settings', JSON.stringify({ voice: 0 }));
     const full = s => `0000${s}-0000-1000-8000-00805f9b34fb`;
-    window.__ble = { ignition: false, options: null, writes: 0 };
+    window.__ble = { ignition: false, silent: false, options: null, writes: 0 };
     const mkChar = (uuid, props) => Object.assign(new EventTarget(), { uuid: full(uuid), properties: Object.assign({ read: false, write: false, writeWithoutResponse: false, notify: false, indicate: false }, props) });
     const notify = mkChar('fff1', { notify: true, read: true }), write = mkChar('fff2', { write: true, writeWithoutResponse: true });
     notify.startNotifications = async () => notify;
@@ -150,6 +152,7 @@ const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isM
       if (buf.byteLength > 20) throw new Error('chunk over 20 bytes');
       inbuf += new TextDecoder().decode(buf);
       if (!inbuf.includes('\r')) return;
+      if (window.__ble.silent) { inbuf = ''; return; }                   // adapter stops answering
       const c = inbuf.trim().toUpperCase(); inbuf = '';
       sim = sim || new SimLink();                                       // the app's own simulated car answers
       if (/^0[1-9A]/.test(c) && !window.__ble.ignition) return reply('SEARCHING...\rUNABLE TO CONNECT\r\r>');
@@ -160,8 +163,10 @@ const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isM
     const generic = { uuid: full('18f0'), getCharacteristics: async () => [mkChar('2af0', { notify: true }), mkChar('2af1', { write: true })] };
     const dev = Object.assign(new EventTarget(), { name: 'VEEPEAK', id: 'fake-1' });
     dev.gatt = { connected: false, connect: async () => { dev.gatt.connected = true; return { getPrimaryServices: async () => [service, generic] }; }, disconnect: () => { dev.gatt.connected = false; dev.dispatchEvent(new Event('gattserverdisconnected')); } };
+    window.__ble.dev = dev;
     Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: { requestDevice: async o => { window.__ble.options = o; return dev; } } });
-  });
+  };
+  await page.addInitScript(fakeBle);
   await page.goto(base, { waitUntil: 'load' });
   await page.click('#bConnect');
   await page.waitForFunction(() => /ignition is ON/.test(document.querySelector('#btHelp').textContent), null, { timeout: 40000 });
@@ -182,8 +187,37 @@ const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isM
   check('log records device, services, characteristics picked and the failure', /picked device "VEEPEAK"/.test(log) && /2 service\(s\) found: fff0, 18f0/.test(log) && /using service fff0, write fff2, notify fff1/.test(log) && /UNABLE TO CONNECT/.test(log));
   await page.screenshot({ path: join(shots, '12-ble-log.png') });
   console.log('\n--- connection log from the fake-adapter run ---\n' + log + '\n');
+  // adapter goes silent mid-drive: timeouts must not push the connect details out of the log
+  await page.evaluate(() => { window.__ble.silent = true; });
+  await sleep(remote ? 20000 : 45000);
+  await page.click('nav button[data-v=set]');
+  const log2 = (await page.textContent('#connLog')).split('\n');
+  check('silent adapter: device and service lines survive, log stays within 100 lines', log2.length <= 100 && /picked device "VEEPEAK"/.test(log2.slice(0, 5).join('\n')) && log2.some(l => /using service fff0/.test(l)) && log2.some(l => /TIMEOUT/.test(l)) && log2.some(l => /not logging each one/.test(l)), log2.length + ' lines');
   check('no console errors (Bluetooth run)', errors.length === 0, errors.slice(0, 5).join(' | '));
   await ctx.close();
+
+  // unplug after a failed first try, then connect again: no old reconnect loop may disturb the new session
+  const ctx2 = await browser.newContext(phone);
+  const page2 = await ctx2.newPage();
+  const errors2 = [];
+  page2.on('console', m => { if (m.type() === 'error') errors2.push(m.text()); });
+  page2.on('pageerror', e => errors2.push('pageerror: ' + e.message));
+  await page2.addInitScript(fakeBle);
+  await page2.goto(base, { waitUntil: 'load' });
+  await page2.click('#bConnect');
+  await page2.waitForFunction(() => /ignition is ON/.test(document.querySelector('#btHelp').textContent), null, { timeout: 40000 });
+  await page2.evaluate(() => { window.__ble.dev.gatt.disconnect(); window.__ble.ignition = true; });   // unplug, replug, ignition on
+  await sleep(500);
+  const pillAfterDrop = await page2.textContent('#conn');
+  await page2.click('#bConnect');
+  await page2.waitForSelector('#liveWrap', { state: 'visible', timeout: 40000 });
+  await sleep(remote ? 12000 : 75000);                                   // longer than the old loop's 12 x 5 s
+  const st = await page2.evaluate(() => ({ live: getComputedStyle(document.querySelector('#liveWrap')).display !== 'none', pill: document.querySelector('#conn').textContent, running: window.__app.App.running, rpm: window.__app.App.live.rpm }));
+  await page2.click('nav button[data-v=set]');
+  const log3 = await page2.textContent('#connLog');
+  check('unplug after failed try, reconnect: session stays live, no stale reconnect loop', pillAfterDrop === 'Not connected' && st.live && st.running && st.pill === 'VEEPEAK' && st.rpm > 300 && !/Reconnect attempt/.test(log3) && (log3.match(/> ATZ/g) || []).length === 2, `after drop "${pillAfterDrop}", pill "${st.pill}", live ${st.live}, running ${st.running}, rpm ${Math.round(st.rpm)}, ATZ x${(log3.match(/> ATZ/g) || []).length}`);
+  check('no console errors (unplug run)', errors2.length === 0, errors2.slice(0, 5).join(' | '));
+  await ctx2.close();
 }
 
 await browser.close();

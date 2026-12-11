@@ -303,18 +303,30 @@ const settings = Object.assign({ dip: 18, floor: 500, voice: 1, price: 3.25, cor
 const saveSettings = () => LS.set('settings', settings);
 
 /* ---------- connection log (last 100 lines, survives a reload) ---------- */
-const CLOG = { max: 100, lines: LS.get('connlog', []), saveT: 0 };
+// "head" = the latest connect attempt (device, services, adapter setup). It is pinned so later lines can't push it out.
+const CLOG = { max: 100, headMax: 45, head: [], lines: [], pinning: false, poll: 0, saveT: 0 };
+{ const sv = LS.get('connlog', null); if (Array.isArray(sv)) CLOG.lines = sv; else if (sv && Array.isArray(sv.lines)) { CLOG.lines = sv.lines; CLOG.head = Array.isArray(sv.head) ? sv.head : []; } }
+const logAll = () => CLOG.head.concat(CLOG.lines);
+const saveLog = () => LS.set('connlog', { head: CLOG.head, lines: CLOG.lines });
+function logPin(on) { if (on) { CLOG.lines = logAll(); CLOG.head = []; } CLOG.pinning = on; }   // a new attempt un-pins the previous one
 function clog(msg) {
   const d = new Date(), p = (n, w = 2) => String(n).padStart(w, '0');
-  CLOG.lines.push(`${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)} ${msg}`);
-  while (CLOG.lines.length > CLOG.max) CLOG.lines.shift();
-  clearTimeout(CLOG.saveT); CLOG.saveT = setTimeout(() => LS.set('connlog', CLOG.lines), 400);
+  const line = `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)} ${msg}`;
+  if (CLOG.pinning && CLOG.head.length < CLOG.headMax) CLOG.head.push(line); else CLOG.lines.push(line);
+  while (CLOG.lines.length && CLOG.head.length + CLOG.lines.length > CLOG.max) CLOG.lines.shift();
+  clearTimeout(CLOG.saveT); CLOG.saveT = setTimeout(saveLog, 400);
   renderLog();
+}
+// problems during live polling: log the first 24 per connection, then say so once (a dead link would otherwise flood the log)
+function clogPoll(msg) {
+  CLOG.poll++;
+  if (CLOG.poll <= 24) clog(msg);
+  else if (CLOG.poll === 25) clog('More live-data problems are happening; not logging each one.');
 }
 function renderLog() {
   const el = document.getElementById('connLog');
   if (!el || !el.offsetParent) return;          // only paint while Settings is on screen
-  el.textContent = CLOG.lines.join('\n') || 'Nothing yet. Tap Connect adapter on the Drive tab.';
+  el.textContent = logAll().join('\n') || 'Nothing yet. Tap Connect adapter on the Drive tab.';
   el.scrollTop = el.scrollHeight;
 }
 const showResp = r => String(r == null ? '' : r).trim().replace(/[\r\n]+/g, ' | ') || '(empty)';
@@ -555,10 +567,10 @@ const App = { link: null, running: false, live: {}, ring: [], trip: null, skip: 
 const D = { stopAt: null, moving: false, idleWin: [], trimT: 0, voltT: 0, last: {}, prevRpm: 0, lastT: 0, spd1s: [] };
 
 // quiet = don't log a successful exchange (used by the polling loop after the first answer per PID); errors always log
-async function cmd(c, timeout, quiet) {
+async function cmd(c, timeout, quiet, poll) {
   if (!App.link) throw new Error('NOT_CONNECTED');
   try { const r = await App.link.send(c, timeout); if (!quiet) clog(`> ${c}   < ${showResp(r)}`); return r; }
-  catch (e) { clog(`> ${c}   ! ${errText(e)}`); throw e; }
+  catch (e) { (poll ? clogPoll : clog)(`> ${c}   ! ${errText(e)}`); throw e; }
 }
 
 const CAR_SILENT = 'The adapter is connected but the car isn’t answering. Make sure the ignition is ON.';
@@ -620,6 +632,7 @@ $('#bConnect').onclick = async () => {
     if (link) clog('Connect tapped: adapter still linked, retrying the car');
     else {
       if (App.link instanceof BleLink && !App.running) { App.link.close(); App.link = null; }
+      logPin(true);
       clog('Connect tapped: asking for a Bluetooth device');
       link = new BleLink();
       try { setConn('Pick your adapter…'); await link.connect(); }
@@ -636,6 +649,7 @@ $('#bConnect').onclick = async () => {
       App.link = link;
     }
     try { await initElm(); } catch (e) { toast(e.message); connectProblem(e.message); setConn('Adapter connected, car not responding'); return; }
+    link.started = true;
     start(link.name, 'on');
   } finally { connecting = false; }
 };
@@ -643,6 +657,7 @@ $('#bSim').onclick = async () => {
   unlockAudio();
   connectProblem('');
   if (App.link instanceof BleLink) App.link.close();
+  logPin(true);
   clog('Simulator started');
   App.link = new SimLink();
   await initElm();
@@ -654,6 +669,7 @@ function start(name, cls) {
   setConn(name, cls);
   App.running = true; App.skip = {}; App.seen = {}; App.ring = []; App.lastMil = null;
   clog('Live data started (' + name + '). From here the log shows the first answer for each PID, then only problems.');
+  logPin(false); CLOG.poll = 0;
   Object.assign(D, { stopAt: null, moving: false, idleWin: [], trimT: 0, voltT: 0, last: {}, prevRpm: 0, lastT: 0, spd1s: [] });
   $('#connectCard').style.display = 'none'; $('#liveWrap').style.display = 'block';
   $('#healthNote').textContent = 'Connected to ' + name + '.';
@@ -662,14 +678,26 @@ function start(name, cls) {
 }
 
 async function onDisconnect(link) {
-  if (link.closing || App.link !== link) return;
+  const stale = () => link.closing || App.link !== link;   // user stopped, or connected again with a new link
+  if (stale()) return;
+  if (!link.started) {             // dropped before a drive ever started (e.g. unplugged after "car isn't answering"): no auto-reconnect, the user taps Connect
+    link.closing = true; App.link = null; setConn('Not connected');
+    clog('Adapter dropped before live data started; tap Connect adapter to try again');
+    return;
+  }
   App.running = false; setConn('Reconnecting…');
   speak('Adapter disconnected');
   for (let i = 0; i < 12; i++) {
     await sleep(5000);
+    if (stale()) return;
     clog(`Reconnect attempt ${i + 1} of 12`);
-    try { await link.reconnect(); await initElm(); App.running = true; setConn(link.name, 'on'); pollLoop(); toast('Reconnected'); return; } catch (e) { clog('Reconnect failed: ' + errText(e)); }
+    try {
+      await link.reconnect(); if (stale()) return;
+      await initElm(); if (stale()) return;
+      CLOG.poll = 0; App.running = true; setConn(link.name, 'on'); pollLoop(); toast('Reconnected'); return;
+    } catch (e) { clog('Reconnect failed: ' + errText(e)); }
   }
+  if (stale()) return;
   clog('Gave up reconnecting; trip saved');
   await endTrip(); stopUi(); setConn('Disconnected');
 }
@@ -688,12 +716,12 @@ async function pollLoop() {
       if ((App.skip[p] || 0) >= 4) continue;
       try {
         const seen = App.seen || (App.seen = {}), first = !seen[p];
-        const r = await cmd('01' + p, 1500, !first), b = pidBytes(r, 1, p), def = PIDS[p];
+        const r = await cmd('01' + p, 1500, !first, true), b = pidBytes(r, 1, p), def = PIDS[p];
         seen[p] = 1;
         if (b && b.length >= def.n) { App.live[def.k] = def.f(b); App.skip[p] = 0; }
         else {
           App.skip[p] = (App.skip[p] || 0) + 1;
-          if (!first) clog(`> 01${p}   < ${showResp(r)}   (unusable answer)`);
+          if (!first) clogPoll(`> 01${p}   < ${showResp(r)}   (unusable answer)`);
           if (App.skip[p] >= 4) clog(`PID ${p} (${def.k}) gave 4 bad answers in a row; skipping it for this drive`);
         }
       } catch (e) { if (e.message === 'DISCONNECTED') return; App.skip[p] = (App.skip[p] || 0) + 0.5; }
@@ -992,7 +1020,7 @@ $('#bReady').onclick = () => { if (needConn()) return; withPause(async () => {
   out.innerHTML = `<div class="card"><div class="kv"><span>Check engine light</span><b style="color:${mil ? 'var(--red)' : 'var(--ok)'}">${mil ? 'ON' : 'Off'}</b></div><div class="kv"><span>Codes stored</span><b>${n}</b></div><div class="kv"><span>Smog-check ready?</span><b style="color:${notReady <= 1 ? 'var(--ok)' : 'var(--gold)'}">${notReady <= 1 ? 'Likely yes' : 'Not yet'}</b></div></div><h2>Monitors</h2><div class="card list">${mon.map(m => `<div class="it"><span>${m[0]}</span><span class="tag ${m[1] ? 'ok' : 'med'}">${m[1] ? 'Complete' : 'Not yet'}</span></div>`).join('')}</div><div class="small muted">Monitors go “incomplete” after clearing codes or disconnecting the battery; normal driving (a few days) completes them.</div>`;
 }); };
 $('#bVin').onclick = () => { if (needConn()) return; withPause(async () => {
-  let vin = ''; try { const b = payload(await cmd('0902', 4000)); const i = b.findIndex((v, k) => v === 0x49 && b[k + 1] === 0x02); vin = b.slice(i + 3).filter(c => c >= 48 && c <= 90).map(c => String.fromCharCode(c)).join('').slice(-17); } catch (e) {}
+  let vin = ''; try { const b = payload(await cmd('0902', 4000, true)); clog('> 0902   < (answered; VIN not written to the log)'); const i = b.findIndex((v, k) => v === 0x49 && b[k + 1] === 0x02); vin = b.slice(i + 3).filter(c => c >= 48 && c <= 90).map(c => String.fromCharCode(c)).join('').slice(-17); } catch (e) {}
   $('#healthOut').innerHTML = `<div class="card"><div class="kv"><span>VIN</span><b>${esc(vin || 'not reported')}</b></div><div class="small muted" style="margin-top:8px">Check open recalls with this VIN at nhtsa.gov/recalls.</div></div>`;
 }); };
 $('#bClear').onclick = () => { if (needConn()) return;
@@ -1134,8 +1162,8 @@ $('#sSimSpeed').onchange = e => { settings.simSpeed = +e.target.value; saveSetti
 $('#bResetBase').onclick = () => { settings.baseline = null; saveSettings(); toast('Idle baseline reset; it re-learns at your next few warm stops.'); };
 $('#bWipe').onclick = () => { sheet(`<h3>Delete all trips?</h3><div class="small muted">Every recorded trip and event on this phone will be erased. This can’t be undone.</div><div class="row"><button class="btn" data-x="close">Cancel</button><button class="btn bad" id="wYes">Delete all</button></div>`); $('#wYes').onclick = async () => { closeSheet(); for (const t of await DB.all()) await DB.del(t.id); toast('All trips deleted.'); }; };
 
-$('#bCopyLog').onclick = () => copyText(`ImprezaLog connection log, ${new Date().toLocaleString()}\n${navigator.userAgent}\nWeb Bluetooth: ${navigator.bluetooth ? 'yes' : 'no'}\n\n` + (CLOG.lines.join('\n') || '(empty)'), 'Log copied. Paste it into a message.');
-$('#bClearLog').onclick = () => { CLOG.lines.length = 0; LS.set('connlog', []); renderLog(); };
+$('#bCopyLog').onclick = () => copyText(`ImprezaLog connection log, ${new Date().toLocaleString()}\n${navigator.userAgent}\nWeb Bluetooth: ${navigator.bluetooth ? 'yes' : 'no'}\n\n` + (logAll().join('\n') || '(empty)'), 'Log copied. Paste it into a message.');
+$('#bClearLog').onclick = () => { CLOG.lines = []; CLOG.head = []; saveLog(); renderLog(); };
 window.addEventListener('error', e => clog('App error: ' + e.message + (e.lineno ? ' (line ' + e.lineno + ')' : '')));
 window.addEventListener('unhandledrejection', e => clog('App error: ' + errText(e.reason)));
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });

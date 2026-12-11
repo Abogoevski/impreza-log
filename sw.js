@@ -44,7 +44,7 @@ function networkFirst(req) {
       resolve(hit || Response.error());
     };
     const timer = setTimeout(fallback, 3500);   // weak signal: don't hang, use the cached copy
-    fetch(req).then(async res => {
+    fetch(req, { cache: 'no-cache' }).then(async res => {   // skip the 10-minute HTTP cache so updates really show up
       clearTimeout(timer);
       if (res.ok) { const cache = await caches.open(CACHE); cache.put(req, res.clone()); }
       if (!done) { done = true; resolve(res); }
