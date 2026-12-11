@@ -176,6 +176,7 @@ const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isM
     };
     // layout "plain" (default) is the Veepeak one; "unknown" is an unlisted service where the first two notify candidates fail
     const layout = new URLSearchParams(location.search).get('ble') || 'plain';
+    if (layout === 'hang') notify.startNotifications = () => new Promise(() => {});   // never answers, but data still flows
     const service = layout === 'unknown'
       ? { uuid: full('ae30'), getCharacteristics: async () => [bogus, flaky, notify, write] }
       : { uuid: full('fff0'), getCharacteristics: async () => [bogus, notify, write] };
@@ -183,7 +184,7 @@ const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isM
     g0.startNotifications = async () => g0; g1.writeValue = g1.writeValueWithoutResponse = async () => {};
     const generic = { uuid: full('18f0'), getCharacteristics: async () => [g0, g1] };
     const dev = Object.assign(new EventTarget(), { name: 'VEEPEAK', id: 'fake-1' });
-    dev.gatt = { connected: false, connect: async () => { dev.gatt.connected = true; return { getPrimaryServices: async () => layout === 'unknown' ? [service] : [service, generic] }; }, disconnect: () => { dev.gatt.connected = false; dev.dispatchEvent(new Event('gattserverdisconnected')); dev.dispatchEvent(new Event('gattserverdisconnected')); } };
+    dev.gatt = { connected: false, connect: async () => { dev.gatt.connected = true; return { getPrimaryServices: async () => layout === 'plain' ? [service, generic] : [service] }; }, disconnect: () => { dev.gatt.connected = false; dev.dispatchEvent(new Event('gattserverdisconnected')); dev.dispatchEvent(new Event('gattserverdisconnected')); } };
     window.__ble.dev = dev;
     Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: { requestDevice: async o => { window.__ble.options = o; return dev; } } });
   };
@@ -260,6 +261,25 @@ const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isM
   check('notify refused: falls back to the next characteristic, finishes setup, live RPM', rpm3 > 300 && /notify fff3 refused \(NotSupportedError: GATT Error: Not supported\.\); trying the next one/.test(log4) && /using service ae30, write fff2, notify fff1/.test(log4) && !/notify 2902/.test(log4), 'rpm ' + Math.round(rpm3));
   check('no console errors (fallback run)', errors3.length === 0, errors3.slice(0, 5).join(' | '));
   await ctx3.close();
+
+  // subscription call never returns (what the real phone's log suggests): the app must not hang
+  const ctx4 = await browser.newContext(phone);
+  const page4 = await ctx4.newPage();
+  const errors4 = [];
+  page4.on('console', m => { if (m.type() === 'error') errors4.push(m.text()); });
+  page4.on('pageerror', e => errors4.push('pageerror: ' + e.message));
+  await page4.addInitScript(fakeBle);
+  await page4.goto(base + '?ble=hang', { waitUntil: 'load' });
+  await page4.evaluate(() => { window.__ble.ignition = true; });
+  await page4.click('#bConnect');
+  await page4.waitForSelector('#liveWrap', { state: 'visible', timeout: 60000 });
+  await sleep(3000);
+  const rpm4 = await page4.evaluate(() => window.__app.App.live.rpm);
+  await page4.click('nav button[data-v=set]');
+  const log5 = await page4.textContent('#connLog');
+  check('subscription hangs: times out, listens anyway, live RPM', rpm4 > 300 && /subscribing to notify fff1…/.test(log5) && /notify fff1 refused \(no reply after 6 s\)/.test(log5) && /never confirmed the subscription/.test(log5) && /using service fff0, write fff2, notify fff1/.test(log5), 'rpm ' + Math.round(rpm4));
+  check('no console errors (hang run)', errors4.length === 0, errors4.slice(0, 5).join(' | '));
+  await ctx4.close();
 }
 
 await browser.close();

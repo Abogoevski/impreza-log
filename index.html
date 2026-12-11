@@ -435,6 +435,7 @@ const FAST = ['0C', '0D', '04', '11', '10'], MED = ['06', '07', '0E', '0B', '42'
 const FIELDS = ['rpm', 'spd', 'load', 'thr', 'maf', 'stft', 'ltft', 'tim', 'map', 'volt', 'ect', 'iat', 'fuel'];
 
 /* ================= transports ================= */
+const withTimeout = (p, ms) => new Promise((res, rej) => { const t = setTimeout(() => rej(new Error('no reply after ' + ms / 1000 + ' s')), ms); Promise.resolve(p).then(v => { clearTimeout(t); res(v); }, e => { clearTimeout(t); rej(e); }); });
 const BLE_DESCRIPTOR = /^29[0-9a-f]{2}$/;       // 0x2900-0x29FF are descriptor UUIDs, never a data channel
 const BLE_KNOWN = {                             // service -> the notify / write characteristics that carry the serial data
   'fff0': { n: 'fff1', w: 'fff2' },
@@ -485,21 +486,36 @@ class BleLink {
       else { const w = usable.find(canW); if (w && notifs.length) generic.push({ su, w, ns: notifs }); }
     }
     // 2) subscribe: if one notify characteristic refuses, try the next one
+    const subscribe = async (su, n, last) => {       // never waits forever: some phones leave startNotifications hanging
+      clog(`BLE: service ${su}: subscribing to notify ${shortUuid(n.uuid)}…`);
+      try { await withTimeout(n.startNotifications(), 6000); return true; }
+      catch (e) {
+        clog(`BLE: service ${su}: notify ${shortUuid(n.uuid)} refused (${errText(e)})` + (last ? '' : '; trying the next one'));
+        if (n.getDescriptors) { try { const ds = await withTimeout(n.getDescriptors(), 3000); clog(`BLE: ${shortUuid(n.uuid)} descriptors: ${ds.map(d => shortUuid(d.uuid)).join(', ') || 'none'}`); } catch (x) { clog(`BLE: ${shortUuid(n.uuid)} descriptors unavailable (${errText(x)})`); } }
+        return false;
+      }
+    };
+    let confirmed = true, used = null;
     for (const cand of [...known, ...generic]) {
       for (const n of cand.ns) {
-        try { await n.startNotifications(); }
-        catch (e) { clog(`BLE: service ${cand.su}: notify ${shortUuid(n.uuid)} refused (${errText(e)}); trying the next one`); continue; }
-        this.w = cand.w; this.n = n;
-        clog(`BLE: using service ${cand.su}, write ${shortUuid(cand.w.uuid)}, notify ${shortUuid(n.uuid)}`);
+        if (!(await subscribe(cand.su, n))) continue;
+        this.w = cand.w; this.n = n; used = cand;
         break;
       }
       if (this.w) break;
     }
-    if (!this.w) { clog('BLE: no service gave a working write + notify pair'); throw new Error('This device has no serial (write + notify) channel. Is it an OBD adapter?'); }
+    if (!this.w) {
+      used = known[0] || generic[0];
+      if (!used) { clog('BLE: no service has a write + notify pair'); throw new Error('This device has no serial (write + notify) channel. Is it an OBD adapter?'); }
+      await sleep(1000);                              // one more try on the best candidate, then listen anyway
+      confirmed = await subscribe(used.su, used.ns[0], true);
+      this.w = used.w; this.n = used.ns[0];
+    }
+    clog(`BLE: using service ${used.su}, write ${shortUuid(this.w.uuid)}, notify ${shortUuid(this.n.uuid)}`);
     this.onChar = e => this.onData(e.target.value);
     this.n.addEventListener('characteristicvaluechanged', this.onChar);
     this.down = false;
-    clog('BLE: notifications on, serial channel ready');
+    clog(confirmed ? 'BLE: notifications on, serial channel ready' : 'BLE: the phone never confirmed the subscription; listening anyway and trying the adapter');
   }
   async reconnect() { await this.attach(); }
   onData(dv) {
