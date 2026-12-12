@@ -489,10 +489,19 @@ class BleLink {
       else { const w = usable.find(canW); if (w && notifs.length) generic.push({ su, w, ns: notifs }); }
     }
     // 2) subscribe: if one notify characteristic refuses, try the next one
-    const subscribe = async (su, n, last) => {       // never waits forever: some phones leave startNotifications hanging
+    // never waits forever: some phones leave startNotifications hanging. The known serial characteristic gets 30 s
+    // (a phone that has to pair or re-encrypt first can be slow); a second request is never stacked on a hung one.
+    const hung = new Set();
+    const subscribe = async (su, n, last, ms = 6000) => {
       clog(`BLE: service ${su}: subscribing to notify ${shortUuid(n.uuid)}…`);
-      try { await withTimeout(n.startNotifications(), 6000); return true; }
+      setConn('Waiting for the adapter…');
+      const p = n.startNotifications();
+      try { await withTimeout(p, ms); return true; }
       catch (e) {
+        if (/^no reply after/.test(e.message)) {
+          hung.add(n);
+          Promise.resolve(p).then(() => clog(`BLE: notify ${shortUuid(n.uuid)} was confirmed late`), x => clog(`BLE: notify ${shortUuid(n.uuid)} failed late (${errText(x)})`));
+        }
         clog(`BLE: service ${su}: notify ${shortUuid(n.uuid)} refused (${errText(e)})` + (last ? '' : '; trying the next one'));
         if (n.getDescriptors) { try { const ds = await withTimeout(n.getDescriptors(), 3000); clog(`BLE: ${shortUuid(n.uuid)} descriptors: ${ds.map(d => shortUuid(d.uuid)).join(', ') || 'none'}`); } catch (x) { clog(`BLE: ${shortUuid(n.uuid)} descriptors unavailable (${errText(x)})`); } }
         return false;
@@ -501,7 +510,7 @@ class BleLink {
     let confirmed = true, used = null;
     for (const cand of [...known, ...generic]) {
       for (const n of cand.ns) {
-        if (!(await subscribe(cand.su, n))) continue;
+        if (!(await subscribe(cand.su, n, false, known.includes(cand) && n === cand.ns[0] ? 30000 : 6000))) continue;
         this.w = cand.w; this.n = n; used = cand;
         break;
       }
@@ -510,8 +519,8 @@ class BleLink {
     if (!this.w) {
       used = known[0] || generic[0];
       if (!used) { clog('BLE: no service has a write + notify pair'); throw new Error('This device has no serial (write + notify) channel. Is it an OBD adapter?'); }
-      await sleep(1000);                              // one more try on the best candidate, then listen anyway
-      confirmed = await subscribe(used.su, used.ns[0], true);
+      if (hung.has(used.ns[0])) confirmed = false;    // still waiting on the first request: listen anyway
+      else { await sleep(1000); confirmed = await subscribe(used.su, used.ns[0], true); }   // one more try on the best candidate
       this.w = used.w; this.n = used.ns[0];
     }
     clog(`BLE: using service ${used.su}, write ${shortUuid(this.w.uuid)}, notify ${shortUuid(this.n.uuid)}`);
@@ -524,12 +533,17 @@ class BleLink {
   onData(dv) {
     this.buf += this.dec.decode(dv);
     const i = this.buf.indexOf('>');
+    if (i >= 0 && !this.pending) { this.buf = this.buf.slice(i + 1); this.late = false; }   // the late end of a command that timed out
     if (i >= 0 && this.pending) { const txt = this.buf.slice(0, i); this.buf = this.buf.slice(i + 1); clearTimeout(this.pending.to); this.pending.res(txt); this.pending = null; }
   }
   send(cmd, timeout = 2000) {
     const run = async () => {
+      // after a timeout the adapter may still be answering the old command: give it a moment to finish, so its late
+      // reply isn't taken as the answer to this one
+      for (let k = 0; this.late && k < 24; k++) await sleep(50);
+      this.late = false;
       this.buf = '';
-      const p = new Promise((res, rej) => { this.pending = { res, rej, to: setTimeout(() => { this.pending = null; rej(new Error('TIMEOUT')); }, timeout) }; });
+      const p = new Promise((res, rej) => { this.pending = { res, rej, to: setTimeout(() => { this.pending = null; this.late = true; rej(new Error('TIMEOUT')); }, timeout) }; });
       p.catch(() => {});                              // the caller gets the rejection through the returned promise
       const data = this.enc.encode(cmd + '\r');
       const put = q => withTimeout(q, 4000).catch(e => { if (/^no reply after/.test(e.message)) { e = new Error('the phone did not send the command (' + e.message + ')'); e.stuck = true; } throw e; });
@@ -626,7 +640,7 @@ async function cmd(c, timeout, quiet, poll) {
   catch (e) { (poll ? clogPoll : clog)(`> ${c}   ! ${errText(e)}`); throw e; }
 }
 
-const BT_STUCK = 'The phone’s Bluetooth isn’t passing commands to the adapter. Turn the phone’s Bluetooth off and back on, unplug the adapter and plug it back in.';
+const BT_STUCK = 'The adapter isn’t answering the phone. In Android Settings → Bluetooth, forget VEEPEAK, pair it again (PIN 1234), and close any other OBD app.';
 const CAR_SILENT = 'The adapter is connected but the car isn’t answering. Make sure the ignition is ON.';
 async function initElm() {
   setConn('Initializing…');

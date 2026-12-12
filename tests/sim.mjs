@@ -213,7 +213,7 @@ const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isM
   console.log('\n--- connection log from the fake-adapter run ---\n' + log + '\n');
   // adapter goes silent mid-drive: timeouts must not push the connect details out of the log
   await page.evaluate(() => { window.__ble.silent = true; });
-  await sleep(45000);
+  await sleep(80000);
   await page.click('nav button[data-v=set]');
   const log2 = (await page.textContent('#connLog')).split('\n');
   check('silent adapter: device and service lines survive, log stays within 100 lines', log2.length <= 100 && /picked device "VEEPEAK"/.test(log2.slice(0, 5).join('\n')) && log2.some(l => /using service fff0/.test(l)) && log2.some(l => /TIMEOUT/.test(l)) && log2.some(l => /not logging each one/.test(l)), log2.length + ' lines');
@@ -278,7 +278,7 @@ const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isM
   const rpm4 = await page4.evaluate(() => window.__app.App.live.rpm);
   await page4.click('nav button[data-v=set]');
   const log5 = await page4.textContent('#connLog');
-  check('subscription hangs: times out, listens anyway, live RPM', rpm4 > 300 && /subscribing to notify fff1…/.test(log5) && /notify fff1 refused \(no reply after 6 s\)/.test(log5) && /never confirmed the subscription/.test(log5) && /using service fff0, write fff2, notify fff1/.test(log5), 'rpm ' + Math.round(rpm4));
+  check('subscription hangs: times out, listens anyway, live RPM', rpm4 > 300 && /subscribing to notify fff1…/.test(log5) && /notify fff1 refused \(no reply after 30 s\)/.test(log5) && (log5.match(/subscribing to notify fff1/g) || []).length === 1 && /never confirmed the subscription/.test(log5) && /using service fff0, write fff2, notify fff1/.test(log5), 'rpm ' + Math.round(rpm4));
   check('no console errors (hang run)', errors4.length === 0, errors4.slice(0, 5).join(' | '));
   await ctx4.close();
 
@@ -292,7 +292,7 @@ const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isM
   await page5.goto(base + '?ble=stuck', { waitUntil: 'load' });
   await page5.click('#bConnect');
   let help5 = '';
-  try { await page5.waitForFunction(() => /Bluetooth/.test(document.querySelector('#btHelp').textContent), null, { timeout: 45000 }); help5 = (await page5.textContent('#btHelp')).trim(); } catch (e) {}
+  try { await page5.waitForFunction(() => /Bluetooth/.test(document.querySelector('#btHelp').textContent), null, { timeout: 80000 }); help5 = (await page5.textContent('#btHelp')).trim(); } catch (e) {}
   const st5 = await page5.evaluate(() => ({ pill: document.querySelector('#conn').textContent, writes: window.__ble.writes, linked: window.__ble.dev.gatt.connected }));
   await page5.click('nav button[data-v=set]');
   const log6 = await page5.textContent('#connLog');
