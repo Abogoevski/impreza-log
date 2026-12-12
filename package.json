@@ -1,12 +1,21 @@
 {
   "name": "impreza-log",
   "private": true,
-  "description": "ImprezaLog: OBD-II drive logger (single-file PWA). Dev tooling only; the app itself is index.html.",
+  "description": "ImprezaLog: OBD-II drive logger. index.html is the whole app; src/native.js adds native Bluetooth for the Android wrapper.",
   "scripts": {
     "icons": "node tests/make-icons.mjs",
-    "test": "node tests/sim.mjs"
+    "test": "node tests/sim.mjs",
+    "build:www": "node scripts/build-www.mjs"
   },
   "devDependencies": {
+    "@capacitor-community/bluetooth-le": "^8.4.0",
+    "@capacitor-community/keep-awake": "^8.0.1",
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/cli": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/share": "^9.0.2",
+    "esbuild": "^0.28.2",
     "playwright": "^1.66.0"
   }
 }

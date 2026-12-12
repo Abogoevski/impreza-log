@@ -1,2 +1,6 @@
 node_modules/
 tests/shots/
+www/
+android/
+*.p12
+signing/

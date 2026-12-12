@@ -1,0 +1,6 @@
+{
+  "appId": "io.github.abogoevski.imprezalog",
+  "appName": "ImprezaLog",
+  "webDir": "www",
+  "android": { "allowMixedContent": false }
+}
