@@ -32,7 +32,9 @@ await page.addInitScript(() => {
   };
   window.__bleClientForTest = {
     initialize: async () => {}, isEnabled: async () => true, isLocationEnabled: async () => true,
-    requestDevice: async o => { st.picker++; st.options = o; return { deviceId: '66:1E:87:C6:9E:3F', name: 'VEEPEAK' }; },
+    getBondedDevices: async () => st.bonded || st.listPaired ? [{ deviceId: 'AA:BB:CC:00:11:22', name: 'Subaru BT' }, { deviceId: '66:1E:87:C6:9E:3F', name: 'VEEPEAK' }] : [{ deviceId: 'AA:BB:CC:00:11:22', name: 'Subaru BT' }],
+    requestLEScan: async (o, cb) => { st.picker++; setTimeout(() => { cb({ device: { deviceId: '11:22:33:44:55:66' }, rssi: -40, uuids: [] }); cb({ device: { deviceId: '66:1E:87:C6:9E:3F' }, rssi: -70, uuids: ['0000fff0-0000-1000-8000-00805f9b34fb'] }); }, 200); },
+    stopLEScan: async () => { st.scanStopped = true; },
     connect: async (id, onDrop) => { st.connects++; st.onDrop = onDrop; },
     disconnect: async () => {},
     isBonded: async () => st.bonded,
@@ -47,11 +49,17 @@ await page.addInitScript(() => {
 });
 await page.goto(base, { waitUntil: 'load' });
 await page.click('#bConnect');
+// not paired yet: our own search list appears; the adapter has no name in the scan but advertises the serial service
+await page.waitForSelector('#nativePicker .npRow', { timeout: 10000 });
+await sleep(500);
+const rows = await page.$$eval('#nativePicker .npRow', els => els.map(e => e.textContent));
+check('app layer: search list puts the nameless OBD adapter first and labels it', rows.length === 2 && /looks like an OBD adapter/.test(rows[0]) && /66:1E:87:C6:9E:3F/.test(rows[0]), rows.join(' | '));
+await page.click('#nativePicker .npRow');
 await page.waitForSelector('#liveWrap', { state: 'visible', timeout: 40000 });
 await sleep(3000);
 const a = await page.evaluate(() => ({ rpm: window.__app.App.live.rpm, pill: document.querySelector('#conn').textContent, f: { ...window.__fake, cb: null, onDrop: null, sim: null } }));
-check('app layer: pairs first, then connects and shows live RPM', a.rpm > 300 && a.pill === 'VEEPEAK' && a.f.bondAsked === 1 && a.f.picker === 1, `rpm ${Math.round(a.rpm)}, pill "${a.pill}", pair requests ${a.f.bondAsked}`);
-check('app layer: asks for the 7 serial services as full UUIDs', a.f.options.optionalServices.length === 7 && a.f.options.optionalServices[0] === '0000fff0-0000-1000-8000-00805f9b34fb');
+check('app layer: pairs first, then connects and shows live RPM', a.rpm > 300 && a.pill === 'OBD adapter' && a.f.bondAsked === 1 && a.f.picker === 1, `rpm ${Math.round(a.rpm)}, pill "${a.pill}", pair requests ${a.f.bondAsked}`);
+check('app layer: search stopped once a device was picked', a.f.scanStopped === true);
 // adapter loses power (car off), comes back: the app's own reconnect must restore live data without the device list
 await page.evaluate(() => { window.__fake.cb = null; window.__fake.onDrop('66:1E:87:C6:9E:3F'); });
 await sleep(1000);
@@ -59,17 +67,17 @@ const pillDrop = await page.textContent('#conn');
 await sleep(12000);
 const b = await page.evaluate(() => { const before = window.__app.App.live.rpm; return { pill: document.querySelector('#conn').textContent, running: window.__app.App.running, picker: window.__fake.picker, connects: window.__fake.connects }; });
 const r1 = await page.evaluate(() => window.__app.App.live.rpm); await sleep(1500); const r2 = await page.evaluate(() => window.__app.App.live.rpm);
-check('app layer: car off and on again reconnects by itself, no device list', b.running && b.pill === 'VEEPEAK' && b.picker === 1 && b.connects >= 2 && r1 !== r2, `after drop "${pillDrop}", now "${b.pill}", connects ${b.connects}, rpm ${Math.round(r1)}→${Math.round(r2)}`);
+check('app layer: car off and on again reconnects by itself, no device list', b.running && b.pill === 'OBD adapter' && b.picker === 1 && b.connects >= 2 && r1 !== r2, `after drop "${pillDrop}", now "${b.pill}", connects ${b.connects}, rpm ${Math.round(r1)}→${Math.round(r2)}`);
 // fresh page (app reopened): one tap connects to the remembered adapter
 await page.reload({ waitUntil: 'load' });
-await page.evaluate(() => { window.__fake.bonded = true; });
+await page.evaluate(() => { window.__fake.bonded = true; localStorage.removeItem('il_nativeDev'); });   // forget the saved one: the paired list must be enough
 await page.click('#bConnect');
 await page.waitForSelector('#liveWrap', { state: 'visible', timeout: 40000 });
 await sleep(2000);
 const c = await page.evaluate(() => ({ rpm: window.__app.App.live.rpm, picker: window.__fake.picker, bondAsked: window.__fake.bondAsked }));
 await page.click('nav button[data-v=set]');
 const log = await page.textContent('#connLog');
-check('app layer: reopened app connects in one tap to the remembered adapter', c.rpm > 300 && c.picker === 0 && c.bondAsked === 0 && /remembered from last time/.test(log) && /already paired/.test(log), `rpm ${Math.round(c.rpm)}, device list shown ${c.picker}x`);
+check('app layer: a paired adapter connects in one tap, no search list', c.rpm > 300 && c.picker === 0 && c.bondAsked === 0 && /found paired adapter "VEEPEAK"/.test(log) && /already paired/.test(log), `rpm ${Math.round(c.rpm)}, device list shown ${c.picker}x`);
 check('app layer: no console errors', errors.length === 0, errors.slice(0, 5).join(' | '));
 console.log('\n--- log ---\n' + log);
 await browser.close(); server.close();

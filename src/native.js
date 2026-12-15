@@ -20,6 +20,57 @@ function install(Ble) {
     log('APP: native Bluetooth ready');
   })().catch(e => { ready = null; throw e; }));
 
+  const OBD_NAME = /veepeak|obd|elm|vlink|vgate|icar|konnwei/i;
+  let skipPaired = false;      // a paired adapter that wouldn't connect: fall back to the search list on the next try
+
+  // Android gives nameless results for adapters like this one when searching, but it knows the names of paired devices
+  async function pairedAdapter() {
+    if (skipPaired) return null;
+    try {
+      const list = (await Ble.getBondedDevices()).filter(d => OBD_NAME.test(d.name || ''));
+      if (list.length) { log('APP: found paired adapter "' + list[0].name + '" in the phone’s Bluetooth list; using it'); return list[0]; }
+      log('APP: no paired OBD adapter in the phone’s Bluetooth list; searching');
+    } catch (e) { log('APP: could not read paired devices (' + msg(e) + '); searching'); }
+    return null;
+  }
+
+  // our own search list: the plugin's built-in one shows only "Unknown" for this adapter
+  function pickFromScan(services) {
+    return new Promise(async (resolve, reject) => {
+      const found = new Map(); let names = {}; let done = false;
+      try { for (const d of await Ble.getBondedDevices()) names[d.deviceId] = d.name; } catch (e) {}
+      const box = document.createElement('div');
+      box.id = 'nativePicker';
+      box.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(4,10,28,.92);display:flex;flex-direction:column;padding:24px 16px;font:16px/1.4 system-ui,sans-serif;color:#F2EBDD';
+      box.innerHTML = '<div style="font-weight:700;font-size:20px;margin-bottom:4px">Pick your adapter</div><div id="npHint" style="opacity:.75;font-size:14px;margin-bottom:12px">Searching… likely OBD adapters are listed first. Unnamed devices show their address.</div><div id="npList" style="flex:1;overflow:auto"></div><button id="npCancel" style="margin-top:12px;padding:14px;border-radius:12px;border:1px solid #F2EBDD55;background:transparent;color:#F2EBDD;font-size:16px">Cancel</button>';
+      document.body.appendChild(box);
+      const finish = (fn, v) => { if (done) return; done = true; Promise.resolve(Ble.stopLEScan()).catch(() => {}); box.remove(); fn(v); };
+      const score = r => (OBD_NAME.test(r.name) ? 1000 : 0) + (r.serial ? 500 : 0) + (r.name ? 100 : 0) + (r.rssi || -100);
+      const draw = () => {
+        const list = box.querySelector('#npList'); list.textContent = '';
+        for (const r of [...found.values()].sort((a, b) => score(b) - score(a))) {
+          const b = document.createElement('button');
+          b.className = 'npRow';
+          b.style.cssText = 'display:block;width:100%;text-align:left;margin:0 0 8px;padding:12px 14px;border-radius:12px;border:1px solid ' + (OBD_NAME.test(r.name) || r.serial ? '#D9A441' : '#F2EBDD33') + ';background:#0F2457;color:#F2EBDD;font-size:16px';
+          b.textContent = (r.name || 'Unnamed device') + (r.serial && !OBD_NAME.test(r.name) ? '  (looks like an OBD adapter)' : '');
+          const sub = document.createElement('div'); sub.style.cssText = 'opacity:.65;font-size:13px'; sub.textContent = r.deviceId + '   signal ' + (r.rssi == null ? '?' : r.rssi);
+          b.appendChild(sub);
+          b.onclick = () => finish(resolve, { deviceId: r.deviceId, name: r.name || (r.serial ? 'OBD adapter' : 'Adapter') });
+          list.appendChild(b);
+        }
+      };
+      box.querySelector('#npCancel').onclick = () => finish(reject, Object.assign(new Error('cancelled'), { name: 'NotFoundError' }));
+      try {
+        await Ble.requestLEScan({ allowDuplicates: false }, res => {
+          const id = res.device.deviceId, uu = (res.uuids || []).map(x => String(x).toLowerCase());
+          found.set(id, { deviceId: id, name: res.device.name || res.localName || names[id] || '', rssi: res.rssi, serial: uu.some(x => services.includes(x)) });
+          draw();
+        });
+        setTimeout(() => { if (!done) { const h = box.querySelector('#npHint'); if (h) h.textContent = found.size ? 'Tap your adapter. If it is not here: ignition ON, adapter plugged in, other OBD apps closed.' : 'Nothing found yet. Check: ignition ON, adapter plugged in, phone Location on, other OBD apps closed.'; } }, 8000);
+      } catch (e) { finish(reject, e); }
+    });
+  }
+
   function makeDevice(d, remembered) {
     const dev = new EventTarget();
     dev.name = d.name || 'Adapter'; dev.id = d.deviceId;
@@ -53,7 +104,7 @@ function install(Ble) {
         try {
           try { await open(); }
           catch (e) {
-            if (remembered) { localStorage.removeItem(KEY); throw new Error('the saved adapter was not reachable (' + msg(e) + '). Tap Connect adapter again to pick it from the list'); }
+            if (remembered) { localStorage.removeItem(KEY); skipPaired = true; throw new Error('the adapter was not reachable (' + msg(e) + '). Tap Connect adapter again to search for it'); }
             throw e;
           }
           dev.gatt.connected = true;
@@ -85,7 +136,10 @@ function install(Ble) {
         if (saved && saved.deviceId) { log('APP: using the adapter remembered from last time (' + (saved.name || saved.deviceId) + ')'); return makeDevice(saved, true); }
         try { if (!(await Ble.isLocationEnabled())) throw new Error('Location is switched off. Android needs Location on to find Bluetooth devices'); }
         catch (e) { if (/Location is switched off/.test(msg(e))) throw e; }
-        const d = await Ble.requestDevice({ optionalServices: ((opts && opts.optionalServices) || []).map(full) });
+        const paired = await pairedAdapter();
+        if (paired) return makeDevice({ deviceId: paired.deviceId, name: paired.name }, true);
+        const d = await pickFromScan(((opts && opts.optionalServices) || []).map(full));
+        log('APP: picked "' + d.name + '" ' + d.deviceId + ' from the search list');
         return makeDevice(d, false);
       } catch (e) {
         const m = msg(e);
